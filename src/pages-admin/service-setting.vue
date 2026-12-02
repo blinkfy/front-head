@@ -308,6 +308,46 @@
             <li v-for="(reason, index) in retirementCheck.reasons" :key="index">{{ reason }}</li>
           </ul>
         </section>
+        <section v-if="adminVerified" class="retirement-card handover-card" :class="handoverCardClass">
+          <div class="retirement-card-heading">
+            <div>
+              <div class="retirement-title">数据库同步与切换</div>
+              <div class="retirement-note">查看主业务数据库的写入端、MySQL 连通性、镜像检查点和交接阻断原因；单卷操作只影响该业务数据卷。</div>
+            </div>
+            <button class="diagnostic-link" @click="loadDatabaseHandover" :disabled="handoverLoading || handoverActionLoading" type="button">
+              {{ handoverLoading ? '读取中…' : '刷新状态' }}
+            </button>
+          </div>
+          <div v-if="handoverError" class="retirement-reason">{{ handoverError }}</div>
+          <div v-else-if="handoverLoading && !databaseHandover" class="retirement-status">正在读取数据库交接状态…</div>
+          <template v-else-if="databaseHandover">
+            <div class="retirement-status">交接状态：{{ handoverStateLabel }}</div>
+            <div class="handover-facts">
+              <div class="handover-fact"><span class="runtime-label">当前写入端</span><strong class="handover-fact-value">{{ writerLabel }}</strong></div>
+              <div class="handover-fact"><span class="runtime-label">MySQL</span><strong class="handover-fact-value" :class="mysqlOnlineClass">{{ mysqlOnlineLabel }}</strong></div>
+              <div class="handover-fact"><span class="runtime-label">镜像同步</span><strong class="handover-fact-value">{{ mirrorStatusLabel }}</strong></div>
+            </div>
+            <div class="handover-checkpoint">
+              <span class="runtime-label">同步位置</span>
+              <span class="handover-position">{{ handoverCheckpointText }}</span>
+              <button v-if="handoverCheckpointText !== '暂无同步位置'" class="diagnostic-link" @click="copyHandoverCheckpoint" type="button">复制位置</button>
+            </div>
+            <div v-if="databaseHandover.handover.reason" class="retirement-reason">阻断原因：{{ databaseHandover.handover.reason }}</div>
+            <div v-if="handoverNotice" class="retirement-note">{{ handoverNotice }}</div>
+            <div v-if="handoverActionOptions.length" class="retirement-actions">
+              <button v-for="item in handoverActionOptions" :key="item.action" class="diagnostic-link"
+                :disabled="handoverActionLoading || handoverLoading" @click="performHandoverAction(item.action)" type="button">
+                {{ handoverActionLoading === item.action ? '处理中…' : item.label }}
+              </button>
+            </div>
+            <div v-if="databaseHandover.actions.includes('plan-sqlite')" class="retirement-note">计划转入 SQLite 后会保持该写入策略，直到恢复自动选库。</div>
+            <div v-if="databaseHandover.actions.includes('resume-auto') && !databaseHandover.detachRequested && databaseHandover.handover.state !== 'detached'" class="retirement-note">恢复自动选库后，MySQL 可用时由后端回补数据并回切。</div>
+            <div v-if="databaseHandover.handover.state === 'detaching'" class="retirement-note">正在准备卸载主业务数据卷，请等待状态更新后再操作。</div>
+            <div v-if="databaseHandover.handover.state === 'detached'" class="retirement-note">当前由 MySQL 单库写入，镜像已停止；主业务数据卷可卸载。重新接入原数据卷后再恢复自动选库。</div>
+            <div v-if="databaseHandover.handover.state === 'reattaching'" class="retirement-note">正在重新接入原主业务数据卷并恢复自动选库，请等待状态更新。</div>
+          </template>
+          <div v-else class="retirement-status">尚未读取数据库交接状态</div>
+        </section>
         <view v-if="adminVerified" class="diagnostic-links">
           <button class="diagnostic-link" @click="goCallCheck" type="button">通话环境检测</button>
           <button class="diagnostic-link" @click="goToTest" type="button">API 测试</button>
@@ -344,6 +384,12 @@ const publicOfflineMode = ref(false)
 const diagnosticsExpanded = ref(false)
 const retirementCheck = ref(null)
 const retirementLoading = ref(false)
+const databaseHandover = ref(null)
+const handoverLoading = ref(false)
+const handoverActionLoading = ref('')
+const handoverError = ref('')
+const handoverNotice = ref('')
+let handoverRequestVersion = 0
 let verifiedAdminToken = ''
 let authVersion = 0
 let retirementRequestVersion = 0
@@ -564,6 +610,43 @@ const retirementCardClass = computed(() => {
   const status = retirementCheck.value?.status
   return status === 'ready' ? 'retirement-ready' : status === 'blocked' ? 'retirement-blocked' : ''
 })
+const handoverCardClass = computed(() => ['blocked', 'preparing', 'detaching', 'reattaching', 'fenced', 'sealing', 'replaying', 'verifying', 'reopening'].includes(databaseHandover.value?.handover?.state) ? 'retirement-blocked' : '')
+const handoverStateLabels = {
+  manual: '手动交接', preparing: '准备中', mysql: 'MySQL 写入中', sqlite: 'SQLite 写入中',
+  detaching: '准备卸载数据卷', detached: '单库运行，可卸载数据卷', reattaching: '重新接入数据卷',
+  sealing: '封存 SQLite 写入', replaying: '回补中', verifying: '核对中', reopening: '恢复写入中',
+  fenced: '旧写端已隔离，待核对', recovered: '已恢复', ready: '可继续检查', blocked: '暂缓交接',
+  unknown: '无法确认', idle: '待检查', pending: '检查中'
+}
+const handoverStateLabel = computed(() => {
+  const state = databaseHandover.value?.handover?.state
+  return handoverStateLabels[state] || state || '未知'
+})
+const writerLabel = computed(() => {
+  const status = databaseHandover.value
+  const transitionStates = ['preparing', 'detaching', 'reattaching', 'sealing', 'replaying', 'verifying', 'reopening', 'fenced']
+  if (status?.writer === 'unknown' && transitionStates.includes(status.handover?.state)) return '交接中，暂未确认'
+  return { mysql: 'MySQL', sqlite: 'SQLite', unknown: '未知' }[status?.writer] || '未知'
+})
+const mysqlOnlineLabel = computed(() => databaseHandover.value?.mysqlOnline === true ? '在线' : databaseHandover.value?.mysqlOnline === false ? '离线' : '无法确认')
+const mysqlOnlineClass = computed(() => databaseHandover.value?.mysqlOnline === true ? 'runtime-ok' : databaseHandover.value?.mysqlOnline === false ? 'runtime-warning' : '')
+const mirrorStateLabels = { starting: '启动中', initializing: '初始化中', streaming: '同步中', reconnecting: '重新连接中', waiting: '等待中', stopped: '已停止', failed: '失败', paused: '已暂停', disabled: '未启用', volume_missing: '数据卷不可用' }
+const mirrorStatusLabel = computed(() => {
+  const mirror = databaseHandover.value?.mirror
+  if (!mirror) return '无法确认'
+  const state = mirrorStateLabels[mirror.state] || mirror.state || '状态未知'
+  return `${mirror.enabled ? '已启用' : '未启用'} · ${state}`
+})
+const handoverCheckpointText = computed(() => {
+  const checkpoint = databaseHandover.value?.mirror?.checkpoint
+  if (!checkpoint || (!checkpoint.file && checkpoint.position == null)) return '暂无同步位置'
+  return [checkpoint.file, checkpoint.position == null ? '' : String(checkpoint.position)].filter(Boolean).join(' : ')
+})
+const handoverActionLabels = { 'pause-mirror': '暂停镜像', 'resume-mirror': '恢复镜像', 'plan-sqlite': '计划转入 SQLite', 'prepare-unmount': '准备卸载数据卷', 'resume-auto': '恢复自动选库', recheck: '重新检查' }
+const handoverActionOptions = computed(() => (databaseHandover.value?.actions || [])
+  .filter(action => Object.prototype.hasOwnProperty.call(handoverActionLabels, action))
+  .map(action => ({ action, label: action === 'resume-auto' && databaseHandover.value.detachRequested
+    ? '取消准备卸卷' : handoverActionLabels[action] })))
 
 function formatCheckedAt(value) {
   const date = new Date(value)
@@ -578,8 +661,146 @@ function clearRetirementCheck() {
 
 function toggleDiagnostics() {
   diagnosticsExpanded.value = !diagnosticsExpanded.value
-  if (diagnosticsExpanded.value) checkRetirement()
-  else clearRetirementCheck()
+  if (diagnosticsExpanded.value) {
+    checkRetirement()
+    loadDatabaseHandover()
+  } else {
+    clearRetirementCheck()
+    clearDatabaseHandover()
+  }
+}
+
+function canUseHandoverRequest(version, token) {
+  if (version !== handoverRequestVersion) return false
+  if (token !== uni.getStorageSync('token')) {
+    clearDatabaseHandover()
+    return false
+  }
+  return canOpenDiagnostics()
+}
+
+function clearDatabaseHandover() {
+  handoverRequestVersion++
+  databaseHandover.value = null
+  handoverLoading.value = false
+  handoverActionLoading.value = ''
+  handoverError.value = ''
+  handoverNotice.value = ''
+}
+
+function loadDatabaseHandover() {
+  if (!canOpenDiagnostics() || handoverLoading.value || handoverActionLoading.value) return
+  const version = ++handoverRequestVersion
+  const token = uni.getStorageSync('token')
+  handoverLoading.value = true
+  handoverError.value = ''
+  handoverNotice.value = ''
+  uni.request({
+    url: baseUrl.replace(/\/$/, '') + '/api/admin/database-handover',
+    method: 'GET',
+    header: authHeaders(),
+    timeout: 10000,
+    success(res) {
+      if (!canUseHandoverRequest(version, token)) return
+      const data = res.data?.code === 0 ? res.data.data : null
+      if (!data || typeof data !== 'object' || !data.mirror || !data.handover) {
+        handoverError.value = res.data?.msg || '无法读取数据库交接状态，请重试'
+        return
+      }
+      databaseHandover.value = {
+        writer: ['mysql', 'sqlite', 'unknown'].includes(data.writer) ? data.writer : 'unknown',
+        mysqlOnline: [true, false].includes(data.mysqlOnline) ? data.mysqlOnline : null,
+        mirror: {
+          enabled: data.mirror.enabled === true,
+          state: String(data.mirror.state || ''),
+          checkpoint: data.mirror.checkpoint && typeof data.mirror.checkpoint === 'object'
+            ? { file: String(data.mirror.checkpoint.file || ''), position: data.mirror.checkpoint.position ?? null }
+            : null
+        },
+        singleVolume: data.singleVolume === true,
+        detachRequested: data.detachRequested === true,
+        canReattach: data.canReattach === true,
+        handover: {
+          state: String(data.handover.state || ''), reason: String(data.handover.reason || ''),
+          held: data.handover.held === true,
+          singleVolume: data.handover.singleVolume === true,
+          detachRequested: data.handover.detachRequested === true,
+          canReattach: data.handover.canReattach === true
+        },
+        actions: Array.isArray(data.actions) ? data.actions.filter(action => typeof action === 'string') : []
+      }
+    },
+    fail() { if (canUseHandoverRequest(version, token)) handoverError.value = '未能连接后端，请重试' },
+    complete() { if (version === handoverRequestVersion) handoverLoading.value = false }
+  })
+}
+
+function performHandoverAction(action) {
+  if (!canOpenDiagnostics() || handoverActionLoading.value || handoverLoading.value || !databaseHandover.value?.actions.includes(action)) return
+  if (action === 'plan-sqlite') {
+    uni.showModal({
+      title: '确认计划转入 SQLite',
+      content: '此操作会计划切换到 SQLite，并保持该写入策略直到恢复自动选库。确认继续吗？',
+      confirmText: '计划切换',
+      cancelText: '取消',
+      success(result) { if (result.confirm) submitHandoverAction(action) }
+    })
+    return
+  }
+  if (action === 'prepare-unmount') {
+    uni.showModal({
+      title: '确认准备卸载数据卷',
+      content: '此操作只针对主业务数据库的数据卷。后端会停止镜像并检查切换条件；状态确认可卸载前请不要卸载数据卷。确认继续吗？',
+      confirmText: '开始准备',
+      cancelText: '取消',
+      success(result) { if (result.confirm) submitHandoverAction(action) }
+    })
+    return
+  }
+  if (action === 'resume-auto' && databaseHandover.value?.handover.state === 'detached') {
+    uni.showModal({
+      title: '确认重新接入数据卷',
+      content: '请先确认原主业务数据卷已重新挂载。后端将重新接入该卷并恢复自动选库。',
+      confirmText: '重新接入',
+      cancelText: '取消',
+      success(result) { if (result.confirm) submitHandoverAction(action) }
+    })
+    return
+  }
+  submitHandoverAction(action)
+}
+
+function submitHandoverAction(action) {
+  if (!canOpenDiagnostics() || handoverActionLoading.value || handoverLoading.value || !databaseHandover.value?.actions.includes(action)) return
+  const version = ++handoverRequestVersion
+  const token = uni.getStorageSync('token')
+  handoverActionLoading.value = action
+  handoverError.value = ''
+  handoverNotice.value = ''
+  uni.request({
+    url: baseUrl.replace(/\/$/, '') + '/api/admin/database-handover/action',
+    method: 'POST',
+    header: authHeaders(),
+    data: { action },
+    timeout: 15000,
+    success(res) {
+      if (!canUseHandoverRequest(version, token)) return
+      if (res.data?.code !== 0) {
+        handoverError.value = res.data?.msg || '操作未完成，请刷新状态后重试'
+        return
+      }
+      handoverNotice.value = '操作已提交，正在读取最新状态…'
+      handoverActionLoading.value = ''
+      loadDatabaseHandover()
+    },
+    fail() { if (canUseHandoverRequest(version, token)) handoverError.value = '操作请求未能送达，请刷新状态后重试' },
+    complete() { if (version === handoverRequestVersion) handoverActionLoading.value = '' }
+  })
+}
+
+function copyHandoverCheckpoint() {
+  if (handoverCheckpointText.value === '暂无同步位置') return
+  uni.setClipboardData({ data: handoverCheckpointText.value })
 }
 
 function checkRetirement() {
@@ -736,6 +957,7 @@ async function adminAuth(){
   verifiedAdminToken = ''
   diagnosticsExpanded.value = false
   clearRetirementCheck()
+  clearDatabaseHandover()
   const token = uni.getStorageSync('token')
   if (!token) {
     uni.setStorageSync('autoLogin', false)
@@ -801,6 +1023,7 @@ async function retryAdminAuth() {
     checkRuntimeStatus()
     diagnosticsExpanded.value = true
     checkRetirement()
+    loadDatabaseHandover()
   }
 }
 
@@ -817,6 +1040,7 @@ onHide(() => {
   diagnosticsExpanded.value = false
   authVersion++
   clearRetirementCheck()
+  clearDatabaseHandover()
 })
 
 onMounted(() => {
@@ -849,6 +1073,14 @@ onBeforeUnmount(() => {
 .retirement-note, .retirement-meta { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .retirement-meta { display: flex; flex-wrap: wrap; gap: 12px; }
 .retirement-reasons { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.retirement-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.handover-facts { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 12px; }
+.handover-fact { display: flex; flex-direction: column; gap: 3px; min-width: 100px; }
+.handover-fact-value { color: var(--text); font-size: 13px; }
+.handover-facts .runtime-ok { color: var(--green); }
+.handover-facts .runtime-warning { color: var(--warn); }
+.handover-checkpoint { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; color: var(--text); font-size: 13px; }
+.handover-position { overflow-wrap: anywhere; }
 .diagnostic-toggle { display: flex; justify-content: space-between; gap: 16px; width: 100%; margin: 0; padding: 12px 0; color: var(--muted); background: transparent; font-size: 13px; line-height: 1.5; text-align: left; }
 .diagnostic-toggle::after, .diagnostic-link::after { border: 0; }
 .diagnostic-links { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 0; }

@@ -1,22 +1,22 @@
 <template>
   <view :class="['shell', isDark ? 'dark-theme' : '']">
-    <template v-if="assistantPageMode === 'enabled'">
+    <template v-if="assistantPageMode === 'enabled' || assistantPageMode === 'archive'">
     <!-- #ifdef APP-PLUS -->
     <AppConfirmDialog ref="appConfirmDialog" />
     <!-- #endif -->
     <view class="ambient ambient-one"></view>
     <view class="ambient ambient-two"></view>
 
-    <ChatActionInbox ref="actionInboxRef" />
+    <ChatActionInbox v-if="!isReadOnlyArchive" ref="actionInboxRef" />
     <!-- ===== 侧边栏：对话历史 ===== -->
     <view :class="['sidebar', historyDrawerOpen ? 'drawer-open' : '']">
       <view class="sidebar-top">
         <!-- DeepSeek式极简顶栏 -->
         <view class="brand-bar">
-          <image class="brand-icon" :src="getManifestIconPath('ai_assistant')" mode="aspectFit" />
-          <view class="brand-title">AI 环保助手</view>
+          <image v-if="!isReadOnlyArchive" class="brand-icon" :src="getManifestIconPath('ai_assistant')" mode="aspectFit" />
+          <view class="brand-title">{{ isReadOnlyArchive ? '环保记录' : 'AI 环保助手' }}</view>
         </view>
-        <view class="new-chat-btn" @tap="onNewChat">
+        <view v-if="!isReadOnlyArchive" class="new-chat-btn" @tap="onNewChat">
           <ManifestIcon class="new-chat-icon" id="add" :scale="1.1" />
           <text>新建对话</text>
         </view>
@@ -42,9 +42,9 @@
               @confirm.stop="confirmRenameConversation(item.id)"
               @blur="confirmRenameConversation(item.id)"
             />
-            <view v-else class="conversation-title">{{ item.title || '环保分类咨询' }}</view>
+            <view v-else class="conversation-title">{{ isReadOnlyArchive ? neutralHistoryText(item.title || '环保分类咨询') : (item.title || '环保分类咨询') }}</view>
 
-            <view class="conversation-actions">
+            <view v-if="!isReadOnlyArchive" class="conversation-actions">
               <template v-if="editingSessionId === item.id">
                 <view class="action-btn check-btn" title="确认" @tap.stop="confirmRenameConversation(item.id)">
                   <ManifestIcon class="action-icon" id="confirm" />
@@ -77,7 +77,7 @@
     ></view>
 
     <!-- ===== 主聊天区 ===== -->
-    <view class="chat-panel" :style="{ '--composer-overlay-height': `${composerOverlayHeight}px` }">
+    <view class="chat-panel" :style="{ '--composer-overlay-height': `${isReadOnlyArchive ? 0 : composerOverlayHeight}px` }">
 
       <!-- 头部 -->
       <view class="chat-header">
@@ -88,19 +88,19 @@
           <view class="chat-header-main">
             <view class="chat-header-row">
               <view class="chat-title-dot"></view>
-              <view class="chat-title">{{ chatTitle }}</view>
+              <view class="chat-title">{{ isReadOnlyArchive ? neutralHistoryText(chatTitle) : chatTitle }}</view>
             </view>
-            <view class="chat-header-subtitle">{{ chatSubtitle }}</view>
+            <view class="chat-header-subtitle">{{ isReadOnlyArchive ? '历史对话' : chatSubtitle }}</view>
           </view>
         </view>
         <view class="header-actions">
-          <button class="action-inbox-trigger" @tap="actionInboxRef?.openInbox()">待办</button>
+          <button v-if="!isReadOnlyArchive" class="action-inbox-trigger" @tap="actionInboxRef?.openInbox()">待办</button>
           <view class="btn ghost" @tap="goBack">返回识别页<ManifestIcon class="compact-back-icon" id="back" :scale="1.1" /></view>
         </view>
       </view>
 
       <!-- 消息列表 -->
-      <view v-if="recoverableRuns.length" class="run-recovery">
+      <view v-if="!isReadOnlyArchive && recoverableRuns.length" class="run-recovery">
         <text class="run-recovery-notice">有回答未接收完整，可查询原结果。</text>
         <view v-for="item in recoverableRuns" :key="item.requestId" class="run-recovery-item">
           <text>{{ item.sessionId === activeSessionId ? '本会话' : '其他会话' }} · {{ item.status === 'pending' ? '发送结果待确认' : '回答进度待确认' }}</text>
@@ -116,11 +116,11 @@
         :scroll-top="messagesScrollTop"
         @scroll="onMessagesScroll"
       >
-        <view v-if="showIntroPanel" class="welcome-hero">
+        <view v-if="!isReadOnlyArchive && showIntroPanel" class="welcome-hero">
           <image class="welcome-icon" :src="getManifestIconPath('ai_assistant')" mode="aspectFit" />
           <view class="welcome-text">今天有什么可以帮您？</view>
         </view>
-        <view v-if="!messageList.length && !isStreaming" class="empty-chat">
+        <view v-if="!isReadOnlyArchive && !messageList.length && !isStreaming" class="empty-chat">
           当前对话还没有消息。你可以直接提问，或先发送一张图片继续分析。
         </view>
         <view
@@ -128,10 +128,10 @@
           :key="getMessageKey(msg.id)"
           :class="['message-row', msg.role === 'user' ? 'from-user' : 'from-assistant']"
         >
-          <image v-if="msg.role !== 'user'" class="avatar assistant-avatar" :src="getManifestIconPath('ai_assistant')" mode="aspectFit" />
+          <image v-if="msg.role !== 'user' && !isReadOnlyArchive" class="avatar assistant-avatar" :src="getManifestIconPath('ai_assistant')" mode="aspectFit" />
           <view class="message-content">
             <view class="message-meta">
-              <text class="message-author">{{ msg.role === 'user' ? '你' : '环保 AI' }}</text>
+              <text class="message-author">{{ msg.role === 'user' ? '你' : (isReadOnlyArchive ? '回复' : '环保 AI') }}</text>
               <text class="message-time">{{ formatMessageTime(msg.createdAt) }}</text>
             </view>
             <view :class="['msg', msg.role === 'user' ? 'user' : 'assistant']">
@@ -152,7 +152,7 @@
               <text v-if="msg.role === 'user'" class="msg-body" selectable user-select>{{ msg.content }}</text>
               <!-- 深度思考推理区：DeepSeek风格，可折叠，置于正文上方 -->
               <view
-                v-if="msg.role === 'assistant' && msg.reasoning"
+                v-if="!isReadOnlyArchive && msg.role === 'assistant' && msg.reasoning"
                 class="reasoning-block"
               >
                 <view
@@ -203,7 +203,7 @@
               <ChatDisposalPoints v-if="msg.role === 'assistant'" :value="msg.disposalPoints" :busy-id="openingDisposalId" @open="openDisposalPoint" />
               <ChatBusinessCards v-if="msg.role === 'assistant'" :value="msg.businessCards" :session-id="activeSessionId" :message-id="msg.id" :chat-busy="isStreaming || imagePreparing" :page-epoch="businessPageEpoch" @checklist="buildSelectedChecklist" />
             </view>
-            <view v-if="msg.role === 'assistant'" class="reply-actions" aria-label="回复操作">
+            <view v-if="msg.role === 'assistant' && !isReadOnlyArchive" class="reply-actions" aria-label="回复操作">
               <button v-if="msg.content" class="reply-action-button" aria-label="复制回复" title="复制回复" @tap.stop="copyAssistantReply(msg)">
                 <view class="reply-copy-icon" aria-hidden="true"></view>
               </button>
@@ -255,7 +255,7 @@
           </view>
         </view>
 
-        <view v-if="showInlineSuggestions" class="inline-suggestions">
+        <view v-if="!isReadOnlyArchive && showInlineSuggestions" class="inline-suggestions">
           <view class="inline-suggestions-header">
             <text class="inline-suggestions-title">快捷提问</text>
             <button v-if="quickActions.length > 6" class="quick-actions-toggle" @tap="showAllQuickActions = !showAllQuickActions">{{ showAllQuickActions ? '收起' : '更多' }}</button>
@@ -276,7 +276,7 @@
       </scroll-view>
 
       <!-- 输入区 - DeepSeek风格 -->
-      <view class="composer">
+      <view v-if="!isReadOnlyArchive" class="composer">
         <view v-if="pickedImageDataUrl" class="image-pending">
           <view class="image-pending-copy">
             <text class="image-pending-label">已附加图片</text>
@@ -351,19 +351,8 @@
     </template>
     <!-- #ifdef MP-WEIXIN -->
     <view v-else class="quiet-page" :style="{ paddingTop: statusBarHeight + 'px' }">
-      <view class="quiet-header"><view class="quiet-back" @tap="goBack">‹</view><text>{{ assistantPageMode === 'archive' ? '环保记录' : '环保小贴士' }}</text></view>
+      <view class="quiet-header"><view class="quiet-back" @tap="goBack">‹</view><text>环保小贴士</text></view>
       <view v-if="assistantPageMode === 'checking'" class="quiet-loading">正在加载…</view>
-      <template v-else-if="assistantPageMode === 'archive'">
-        <scroll-view v-if="archiveConversations.length > 1" class="quiet-tabs" scroll-x>
-          <view class="quiet-tab-list"><view v-for="(conversation, index) in archiveConversations" :key="conversation.id" :class="['quiet-tab', archiveIndex === index ? 'active' : '']" @tap="archiveIndex = index">记录 {{ index + 1 }}</view></view>
-        </scroll-view>
-        <scroll-view class="quiet-records" scroll-y>
-          <view v-for="(message, index) in archiveMessages" :key="index" :class="['quiet-message', message.role === 'user' ? 'mine' : '']">
-            <text class="quiet-role">{{ message.role === 'user' ? '你' : '回复' }}</text>
-            <text class="quiet-content" selectable>{{ message.content }}</text>
-          </view>
-        </scroll-view>
-      </template>
       <scroll-view v-else class="quiet-guide-scroll" scroll-y>
         <view class="quiet-guide">
           <view class="guide-hero"><text class="guide-eyebrow">GREEN LIVING · 环保生活</text><text class="quiet-guide-title">今天，从一件小事开始</text><text class="guide-intro">把环保融入日常，每一次选择都算数。</text><view class="guide-orbit">🌱</view></view>
@@ -469,9 +458,7 @@ const assistantPageMode = ref('enabled')
 // #ifdef MP-WEIXIN
 assistantPageMode.value = 'checking'
 // #endif
-const archiveConversations = ref([])
-const archiveIndex = ref(0)
-const archiveMessages = computed(() => archiveConversations.value[archiveIndex.value]?.messages || [])
+const isReadOnlyArchive = computed(() => assistantPageMode.value === 'archive')
 const quietHistoryUnavailable = ref(false)
 const quietTipIndex = ref(0)
 const quietTips = [
@@ -480,21 +467,24 @@ const quietTips = [
   { title: '特殊物品', icon: '🔋', number: '03', headline: '特殊垃圾，单独处理', description: '有些物品需要专门的收集方式。', steps: ['过期药品、废灯管按当地有害垃圾要求投放。', '废旧充电电池单独存放，送到指定回收点。', '尖锐物先包好并标识，避免刺伤收运人员。'] }
 ]
 
+function neutralHistoryText(value) {
+  return String(value || '').replace(/人工智能|人工智慧|机器学习|深度学习|大语言模型|语言模型|智能助手|智能模型|生成式模型|神经网络|机器人|ChatGPT|DeepSeek|通义千问|文心一言|豆包|(^|[^A-Za-z])(?:AI|LLM|GPT(?:-?\d+(?:\.\d+)*)?)(?=$|[^A-Za-z])/gi, (match, prefix) => (prefix || '') + '环保服务')
+}
+
 function prepareQuietHistory(historyData) {
-  const groups = new Map()
-  for (const item of historyData?.items || []) {
-    if (!item || (item.role !== 'user' && item.role !== 'assistant')) continue
-    const content = String(item.content || '').trim()
-    if (!content && !item.hasImage && !item.imageAvailable && !item.recognitionHistoryId) continue
-    const id = String(item.sessionId || 'legacy_default')
-    if (!groups.has(id)) groups.set(id, { id, messages: [] })
-    // 仅调整关闭状态下的展示，原始记录不作修改。
-    const display = (content || '图片记录').replace(/人工智能|人工智慧|机器学习|深度学习|大语言模型|语言模型|智能助手|智能模型|生成式模型|神经网络|机器人|ChatGPT|DeepSeek|通义千问|文心一言|豆包|(^|[^A-Za-z])(?:AI|LLM|GPT(?:-?\d+(?:\.\d+)*)?)(?=$|[^A-Za-z])/gi, (match, prefix) => (prefix || '') + '环保服务')
-    groups.get(id).messages.push({ role: item.role, content: display })
+  hydrateConversations(historyData, { neutral: true })
+  for (const [id, conversation] of conversationMap) {
+    if (!conversation.messages.length) conversationMap.delete(id)
   }
-  archiveConversations.value = Array.from(groups.values())
-  archiveIndex.value = 0
-  assistantPageMode.value = archiveConversations.value.length ? 'archive' : 'guide'
+  const conversations = getSortedConversations()
+  if (!conversations.length) {
+    assistantPageMode.value = 'guide'
+    return
+  }
+  const preferredId = normalizeSessionId(getStorage(SESSION_KEY))
+  const target = conversations.find(item => item.id === preferredId) || conversations[0]
+  assistantPageMode.value = 'archive'
+  setActiveSession(target.id)
 }
 
 // ─── 状态栏高度 ──────────────────────────────────────────
@@ -1198,7 +1188,7 @@ function setActiveSession(sessionId) {
   activeSessionId.value = nextId
   setStorage(SESSION_KEY, nextId)
   ensureConversation(nextId)
-  restoreCachedSeedImage()
+  if (!isReadOnlyArchive.value) restoreCachedSeedImage()
   expandedSeedSummaries.value = {}
   updateHeader()
   syncConversationList()
@@ -1521,7 +1511,7 @@ async function retryQuietHistory() {
   prepareQuietHistory(history)
 }
 // #endif
-function hydrateConversations(historyData) {
+function hydrateConversations(historyData, options = {}) {
   conversationMap = new Map()
   reasoningCollapsed.value = {}
   const list = historyData && Array.isArray(historyData.items) ? historyData.items : []
@@ -1538,11 +1528,11 @@ function hydrateConversations(historyData) {
     }
     
     const content = String(item.content || '').trim()
-    if (!content) continue
+    if (!content && !(options.neutral && (item.hasImage || item.imageAvailable || item.recognitionHistoryId))) continue
     conversation.messages.push({
       id: item.id ?? createMessageId(),
       role: item.role === 'assistant' ? 'assistant' : 'user',
-      content,
+      content: options.neutral ? neutralHistoryText(content) : content,
       reasoning: item.role === 'assistant' ? String(item.reasoning || '') : '',
       search: item.role === 'assistant' ? finalizeChatSearch(item.search) : undefined,
       disposalPoints: item.role === 'assistant' ? normalizeChatDisposalPoints(item.disposalPoints) : undefined,
