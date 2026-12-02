@@ -326,6 +326,8 @@
               <div class="handover-fact"><span class="runtime-label">当前写入端</span><strong class="handover-fact-value">{{ writerLabel }}</strong></div>
               <div class="handover-fact"><span class="runtime-label">MySQL</span><strong class="handover-fact-value" :class="mysqlOnlineClass">{{ mysqlOnlineLabel }}</strong></div>
               <div class="handover-fact"><span class="runtime-label">镜像同步</span><strong class="handover-fact-value">{{ mirrorStatusLabel }}</strong></div>
+              <div v-if="databaseHandover.backup" class="handover-fact"><span class="runtime-label">SQLite 备份</span><strong class="handover-fact-value">{{ backupStatusLabel }}</strong></div>
+              <div v-if="databaseHandover.backup?.lastSuccessAt" class="handover-fact"><span class="runtime-label">最近备份</span><strong class="handover-fact-value">{{ formatCheckedAt(databaseHandover.backup.lastSuccessAt) }}</strong></div>
             </div>
             <div class="handover-checkpoint">
               <span class="runtime-label">同步位置</span>
@@ -637,6 +639,10 @@ const mirrorStatusLabel = computed(() => {
   const state = mirrorStateLabels[mirror.state] || mirror.state || '状态未知'
   return `${mirror.enabled ? '已启用' : '未启用'} · ${state}`
 })
+const backupStatusLabel = computed(() => ({
+  disabled: '已关闭', unconfigured: '未配置私有备份存储', checking: '检查存储中', waiting: '等待备份',
+  running: '备份中', ready: '已备份', failed: '备份失败', 'cleanup-failed': '过期清理失败'
+})[databaseHandover.value?.backup?.state] || '状态未知')
 const handoverCheckpointText = computed(() => {
   const checkpoint = databaseHandover.value?.mirror?.checkpoint
   if (!checkpoint || (!checkpoint.file && checkpoint.position == null)) return '暂无同步位置'

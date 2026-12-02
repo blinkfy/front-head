@@ -6,6 +6,7 @@ import { parse, compileScript } from '@vue/compiler-sfc'
 import { transformSync } from 'esbuild'
 import * as helpers from '../../src/pages-admin/admin-sql-sync.mjs'
 import * as userCostSummary from '../../src/pages-admin/user-cost-summary.mjs'
+import * as adminImageSource from '../../src/pages-admin/utils/admin-image-source.mjs'
 
 const require = createRequire(import.meta.url)
 const cache = new Map()
@@ -37,6 +38,8 @@ function loadComponent(filename, mocks, page = false) {
     if (name === '@dcloudio/uni-app') return { onShow() {}, onHide() {}, onUnload() {}, onBackPress() {} }
     if (name === './admin-sql-sync.mjs') return helpers
     if (name === './user-cost-summary.mjs') return userCostSummary
+    if (name === './utils/admin-image-source.mjs') return adminImageSource
+    if (name === './AdminMessageAttachment.vue') return { render: () => null }
     if (name in mocks) return mocks[name]
     return name.startsWith('@/') ? {} : require(name)
   }
@@ -343,6 +346,19 @@ const tests = {
       await load
       await settle()
       assert.ok(page.state.sqlResult, 'Direct SQL result was erased by an older request')
+    } finally { await page.close() }
+  },
+  async 'SQLite results show rows without enabling edits for unverified columns'() {
+    const page = await createPage()
+    try {
+      page.state.showSqlResult({ dialect: 'sqlite', sql: 'SELECT id, username FROM Users',
+        columns: ['id', 'username'], rows: [['9007199254740993', '甲']], sources: [null, null] })
+      assert.equal(page.state.databaseDialect, 'sqlite')
+      assert.equal(page.state.sqlGridRows[0].id, '9007199254740993')
+      assert.equal(page.state.sqlEditable, false)
+      assert.deepEqual([...page.state.sqlEditableFields], [])
+      page.state.returnToTable()
+      assert.equal(page.state.tableData[0].username, '甲')
     } finally { await page.close() }
   },
   async 'Starting direct SQL invalidates the list before its response reaches the editor'() {

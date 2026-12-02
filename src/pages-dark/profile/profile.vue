@@ -282,7 +282,7 @@
       <view class="admin-buttons">
         <view class="admin-btn" @click="goFileManagement"><ManifestIcon id="file_manager" /> 文件管理</view>
         <view class="admin-btn" @click="go2048"><ManifestIcon id="admin_2048" /> 2048后台</view>
-        <view class="admin-btn" @click="goDbMonitor"><ManifestIcon id="database" /> 数据库管理</view>
+        <view class="admin-btn" @click="goDbMonitor"><ManifestIcon id="database" /> 数据管理</view>
         <view class="admin-btn" @click="goAdminAISettings"><ManifestIcon id="ai_settings" /> 服务设置</view>
         <view class="admin-btn" @click="goDigitalTwin"><ManifestIcon id="digital_twin" /> 数字孪生</view>
         <view class="admin-btn" @click="goCollectionDashboard"><ManifestIcon id="cleanup_dashboard" /> 清运仪表板</view>

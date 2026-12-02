@@ -3,7 +3,7 @@
     <view class="sql-content">
       <textarea v-model="sql" class="sql-input" maxlength="10000" placeholder="输入 SELECT 查询，例如 SELECT * FROM Users" />
       <view class="sql-actions">
-        <text>可等价转换的 SQL 同步页面控件；其余查询按 SQL 展示结果</text>
+        <text>{{ dialect === 'sqlite' ? '当前数据库 SQLite · 查询使用 SQLite 语法' : dialect === 'mysql' ? '当前数据库 MySQL · 查询使用 MySQL 语法' : '执行只读查询' }}</text>
         <view class="sql-run" :class="{ disabled: loading }" @click="execute">{{ loading ? '查询中…' : '执行查询' }}</view>
       </view>
       <text v-if="error" class="sql-error">{{ error }}</text>
@@ -14,7 +14,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { queryReadonlySql } from '@/api/database'
-const props = defineProps({ light: Boolean, listSql: { type: String, default: '' }, listSqlRevision: { type: Number, default: 0 }, syncSql: Function })
+const props = defineProps({ light: Boolean, dialect: String, listSql: { type: String, default: '' }, listSqlRevision: { type: Number, default: 0 }, syncSql: Function })
 const emit = defineEmits(['result', 'query-start', 'query-end'])
 const sql = ref('')
 const loading = ref(false)

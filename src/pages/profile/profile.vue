@@ -170,7 +170,7 @@
       <view class="admin-grid">
         <view class="admin-item" @click="goFileManagement"><ManifestIcon id="file_manager" /> 文件管理</view>
         <view class="admin-item" @click="go2048"><ManifestIcon id="admin_2048" /> 2048后台</view>
-        <view class="admin-item" @click="goDbMonitor"><ManifestIcon id="database" /> 数据库</view>
+        <view class="admin-item" @click="goDbMonitor"><ManifestIcon id="database" /> 数据管理</view>
         <view class="admin-item" @click="goAdminAISettings"><ManifestIcon id="ai_settings" /> 服务设置</view>
         <view class="admin-item" @click="goDigitalTwin"><ManifestIcon id="digital_twin" /> 数字孪生</view>
         <view class="admin-item" @click="goCollectionDashboard"><ManifestIcon id="cleanup_dashboard" /> 清运仪表板</view>

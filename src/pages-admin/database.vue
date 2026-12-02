@@ -66,7 +66,7 @@
                         @select="selectRelationTable" @switch-table="selectTable" @field-focus="focusGraphField" @choose-user="chooseGraphUser" @exit-user="exitUserGraph" @user-records="openUserRecords" @account-insights="openAccountInsights" />
                 </view>
 
-                <AdminReadonlySql ref="sqlPanel" v-show="sqlExpanded" :light="!isDark" :list-sql="editorListSql" :list-sql-revision="listSqlRevision" :sync-sql="syncSqlToTable" @result="showSqlResult" @query-start="beginDirectSql" @query-end="directSqlPending = false" />
+                <AdminReadonlySql ref="sqlPanel" v-show="sqlExpanded" :light="!isDark" :dialect="databaseDialect" :list-sql="editorListSql" :list-sql-revision="listSqlRevision" :sync-sql="syncSqlToTable" @result="showSqlResult" @query-start="beginDirectSql" @query-end="directSqlPending = false" />
 
                 <!-- 搜索栏 -->
                 <view class="search-card" v-if="currentTable">
@@ -287,7 +287,7 @@
                         </view>
                         <view class="action-text-btn" @click="returnToTable">返回数据表</view>
                     </view>
-                    <text class="sql-result-info">{{ sqlDirectQuery ? 'SQL 查询 · 列筛选和排序与 SQL 同步' : '自定义 SQL 模式，当前表格筛选和排序未同步' }} · {{ sqlResult.rows.length }} 条结果{{ sqlResult.truncated ? '（超过 200 条，仅显示前 200 条）' : '' }} · {{ sqlEditableFields.length ? '当前表字段可双击编辑，提交后生效' : '结果只读（需包含当前表主键及可编辑字段）' }}</text>
+                    <text class="sql-result-info">{{ sqlDirectQuery ? 'SQL 查询 · 列筛选和排序与 SQL 同步' : '自定义 SQL 模式，当前表格筛选和排序未同步' }} · {{ sqlResult.rows.length }} 条结果{{ sqlResult.truncationReason === 'size' ? '（结果体积达到上限）' : sqlResult.truncated ? '（已达查询行数上限）' : '' }} · {{ sqlEditableFields.length ? '当前表字段可双击编辑，提交后生效' : sqlResult.dialect === 'sqlite' ? '结果只读，编辑请使用数据表' : '结果只读（需包含当前表主键及可编辑字段）' }}</text>
                     <view class="data-view-switch">
                         <text class="data-view-label">展示方式</text>
                         <view class="data-view-option" :class="{ active: databaseView === 'card' }" @click="setDatabaseView('card')">卡片</view>
@@ -1117,6 +1117,7 @@ import {
 const isDark = ref(false)
 const showCostSummary = ref(false)
 const sqlExpanded = ref(false)
+const databaseDialect = ref('')
 const showRelations = ref(false)
 const relationMode = ref('structure')
 const insight = ref(null)
@@ -1162,6 +1163,7 @@ function showSqlResult(result) {
     setDatabaseView('table')
     sqlRecordRequestId++
     sqlResult.value = result
+    if (result.dialect) databaseDialect.value = result.dialect
     exitSelectionMode()
     if (!sqlCanTarget(currentTable.value)) {
         const candidates = tables.value.filter(table => sqlCanTarget(table.name))
@@ -3653,6 +3655,7 @@ async function loadStats() {
         const response = await getDatabaseStats()
         if (response && response.code === 0) {
             const stats = response.data
+            databaseDialect.value = stats.dialect || ''
             if (stats.schemas && typeof stats.schemas === 'object') {
                 tableSchemas.value = Object.fromEntries(Object.entries(stats.schemas || {}).map(([name, schema]) => [name, normalizeSchemaLabels(schema)]))
             }
