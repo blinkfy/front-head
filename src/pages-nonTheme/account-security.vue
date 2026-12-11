@@ -24,6 +24,22 @@
       </view>
 
       <view class="settings-section">
+        <text class="section-title">手机号</text>
+        <view class="setting-item">
+          <ManifestIcon class="item-icon" id="device_connect" size="44rpx" />
+          <view class="item-info"><view class="item-heading"><text class="item-title">{{ profile.phoneVerified ? maskPhone(profile.phone) : '尚未绑定' }}</text><text class="status-tag" :class="{ bound: profile.phoneVerified }">{{ profile.phoneVerified ? '已验证' : '建议绑定' }}</text></view><text class="item-desc">{{ profile.phoneVerified ? '此号码用于账号安全与密码找回' : '绑定后可用于密码找回，不影响现有登录方式' }}</text></view>
+          <button v-if="!profile.phoneVerified" class="retry-btn" @click="togglePhoneBind">{{ phoneBindOpen ? '收起' : '绑定手机号' }}</button>
+        </view>
+        <view v-if="phoneBindOpen && !profile.phoneVerified" class="phone-bind-form">
+          <input v-model="bindPhoneValue" class="phone-field" type="number" maxlength="11" placeholder="手机号" />
+          <view class="phone-code-row"><input v-model="bindSmsCode" class="phone-field" type="number" maxlength="6" placeholder="短信验证码" /><button class="retry-btn" :disabled="bindBusy || bindCountdown > 0" @click="sendBindCode">{{ bindBusy ? '发送中' : bindCountdown ? `${bindCountdown}s` : '获取验证码' }}</button></view>
+          <input v-model="bindPassword" class="phone-field" password maxlength="64" placeholder="当前登录密码" />
+          <text v-if="bindError" class="phone-bind-error">{{ bindError }}</text>
+          <button class="phone-bind-submit" :disabled="bindBusy" @click="submitPhoneBind">{{ bindBusy ? '处理中…' : '确认绑定' }}</button>
+        </view>
+      </view>
+
+      <view class="settings-section">
         <text class="section-title">账号与密码</text>
         <view class="setting-item actionable" role="button" @click="goEditUsername">
           <ManifestIcon class="item-icon" id="edit_profile" size="44rpx" />
@@ -79,6 +95,9 @@
             <text class="item-desc">{{ wechatBindingDescription }}</text>
           </view>
           <button v-if="wechatSettingsError" class="retry-btn" @click="loadWechatSettings">重试</button>
+          <!-- #ifdef MP-WEIXIN -->
+          <button v-else-if="wechatSettingsLoaded && !wechatBound" class="retry-btn" :disabled="wechatBindBusy" @click="bindWechatAccount">{{ wechatBindBusy ? '绑定中…' : '绑定微信' }}</button>
+          <!-- #endif -->
         </view>
 
         <!-- #ifdef MP-WEIXIN -->
@@ -141,7 +160,7 @@ import { onShow, onHide } from '@dcloudio/uni-app'
 import ManifestIcon from '@/components/ManifestIcon.vue'
 import MfaSecurity from '@/components/account/MfaSecurity.vue'
 const mfaSecurity = ref(null)
-import { getUserProfile, getWechatLoginSettings, getPreviousLogin, getLoginHistory } from '@/api/user'
+import { getUserProfile, getWechatLoginSettings, getPreviousLogin, getLoginHistory, sendPhoneSms, bindPhone } from '@/api/user'
 import { ThemeManager } from '@/utils/theme.js'
 import { getAvatarUrl } from '@/utils/avatar-handler.js'
 import { getManifestIconPath } from '@/utils/manifest-icons.js'
@@ -152,7 +171,8 @@ import { quickLogin as biometricLogin, quickLoginPlatform } from '@/utils/accoun
 import { biometricErrorMessage } from '@/utils/account/biometric-login-core.mjs'
 // #endif
 // #ifdef MP-WEIXIN
-import { updateWechatLoginSettings } from '@/api/user'
+import { updateWechatLoginSettings, bindWechat } from '@/api/user'
+import { getWechatLoginCode } from '@/utils/account/wechat-login.mjs'
 // #endif
 
 const isDarkTheme = ref(ThemeManager.getTheme() === 'dark')
@@ -230,6 +250,29 @@ async function loadRecentLogin() {
 }
 
 const profile = ref(readCachedProfile())
+const phoneBindOpen = ref(false), bindPhoneValue = ref(''), bindSmsCode = ref(''), bindPassword = ref(''), bindChallengeId = ref(''), bindChallengePhone = ref(''), bindBusy = ref(false), bindCountdown = ref(0), bindError = ref('')
+let bindTimer
+function maskPhone(value) { const phone = String(value || ''); return phone.length === 11 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone }
+function togglePhoneBind() { phoneBindOpen.value = !phoneBindOpen.value; if (phoneBindOpen.value && !bindPhoneValue.value) bindPhoneValue.value = String(profile.value.phone || '') }
+async function sendBindCode() {
+  bindError.value = ''
+  const phone = bindPhoneValue.value.trim()
+  if (!/^1[3-9]\d{9}$/.test(phone)) { bindError.value = '请输入正确的手机号'; return }
+  if (bindBusy.value || bindCountdown.value) return
+  bindBusy.value = true
+  try { const result = await sendPhoneSms(phone, 'bind', { needAuth: true }); if (!result?.data?.challengeId) throw new Error(result?.msg || '短信服务暂不可用，请稍后重试'); bindChallengeId.value = result.data.challengeId; bindChallengePhone.value = phone; bindCountdown.value = 60; bindTimer = setInterval(() => { bindCountdown.value--; if (bindCountdown.value <= 0) clearInterval(bindTimer) }, 1000) }
+  catch (error) { bindError.value = error?.msg || error?.message || '短信服务暂不可用，请稍后重试' }
+  finally { bindBusy.value = false }
+}
+async function submitPhoneBind() {
+  bindError.value = ''
+  if (!/^1[3-9]\d{9}$/.test(bindPhoneValue.value.trim()) || !bindSmsCode.value.trim() || !bindChallengeId.value || !bindPassword.value) { bindError.value = '请填写手机号、验证码和当前密码'; return }
+  if (bindPhoneValue.value.trim() !== bindChallengePhone.value) { bindError.value = '手机号已更改，请重新获取验证码'; return }
+  bindBusy.value = true
+  try { await bindPhone({ phone: bindPhoneValue.value.trim(), smsCode: bindSmsCode.value.trim(), smsChallengeId: bindChallengeId.value, password: bindPassword.value }); bindPassword.value = ''; phoneBindOpen.value = false; uni.showToast({ title: '手机号已绑定', icon: 'success' }); await loadProfile() }
+  catch (error) { bindError.value = (error?.reason || error?.data?.reason) === 'PHONE_ALREADY_BOUND' ? '该手机号已绑定其他账号，请登录已有账号' : error?.msg || error?.message || '绑定失败，请稍后重试' }
+  finally { bindBusy.value = false }
+}
 // #ifdef APP-PLUS || H5 || MP-WEIXIN
 const biometricState = ref(biometricLogin.state(profile.value.id))
 const biometricSupport = ref({ supported: false, enrolled: false })
@@ -306,6 +349,20 @@ const wechatCanManage = ref(false)
 const wechatSettingsLoaded = ref(false)
 const wechatSettingsBusy = ref(false)
 const wechatSettingsError = ref(false)
+// #ifdef MP-WEIXIN
+const wechatBindBusy = ref(false)
+async function bindWechatAccount() {
+  if (!wechatSettingsLoaded.value || wechatBound.value || wechatBindBusy.value) return
+  wechatBindBusy.value = true
+  try {
+    const result = await bindWechat({ wechatCode: await getWechatLoginCode(uni) }, uni.getStorageSync('token'))
+    if (result.code !== 0) throw new Error(result.msg || '绑定失败，请重试')
+    uni.showToast({ title: '微信已绑定', icon: 'success' })
+    await loadWechatSettings()
+  } catch (error) { uni.showToast({ title: error?.msg || error?.message || '微信绑定未完成，请重试', icon: 'none' }) }
+  finally { wechatBindBusy.value = false }
+}
+// #endif
 const wechatStatus = computed(() => {
   if (!wechatSettingsLoaded.value) return wechatSettingsError.value ? '获取失败' : '正在加载'
   return wechatBound.value ? '已绑定' : '未绑定'
@@ -340,7 +397,9 @@ async function loadProfile() {
         ...(sameAccount ? cached : {}),
         id: result.data.id,
         username: result.data.username,
-        avatar: result.data.avatar || ''
+        avatar: result.data.avatar || '',
+        phone: result.data.phone || '',
+        phoneVerified: result.data.phoneVerified === true
       })
     } catch (_) {}
   } catch (_) {
@@ -485,4 +544,11 @@ onShow(() => {
 .security-note { padding: 12rpx 24rpx; text-align: center; }
 .note-title { display: block; font-size: 24rpx; color: var(--muted); }
 .note-text { display: block; margin-top: 10rpx; font-size: 22rpx; color: var(--muted); line-height: 1.7; }
+.phone-bind-form { padding: 0 24rpx 24rpx; }
+.phone-field { box-sizing:border-box; width:100%; height:78rpx; padding:0 18rpx; margin:0 0 14rpx; border:1rpx solid var(--line); border-radius:12rpx; background:var(--tint); color:var(--text); font-size:26rpx; }
+.phone-code-row { display:flex; align-items:center; gap:12rpx; }
+.phone-code-row .phone-field { flex:1; min-width:0; }
+.phone-bind-error { display:block; margin:0 0 12rpx; color:#dc2626; font-size:24rpx; }
+.phone-bind-submit { width:100%; background:var(--accent); color:white; font-size:26rpx; border-radius:12rpx; }
+.phone-bind-submit::after { border:0; }
 </style>

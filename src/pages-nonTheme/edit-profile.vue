@@ -102,15 +102,17 @@
         <!-- 联系电话 -->
         <view class="form-group">
           <view class="form-label">
-            <text class="label-text">联系电话</text>
+            <text class="label-text">{{ formData.phoneVerified ? '已验证手机号' : '联系电话' }}</text>
           </view>
           <input 
             v-model="formData.phone" 
             type="tel" 
-            placeholder="请输入手机号码"
+            :placeholder="formData.phoneVerified ? '已验证手机号不可在此修改' : '请输入手机号码'"
             maxlength="11"
             class="form-input"
+            :disabled="formData.phoneVerified"
           />
+          <view v-if="formData.phoneVerified" class="input-hint">已验证手机号用于账号安全，请在账号与安全中查看绑定状态</view>
         </view>
 
         <!-- 邮箱 -->
@@ -354,6 +356,7 @@ const formData = reactive({
   avatar: '',
   bio: '',
   phone: '',
+  phoneVerified: false,
   email: '',
   location: '',
   provinceCode: '',
@@ -1031,10 +1034,10 @@ async function saveProfile() {
       username: formData.username,
       avatar: formData.avatar || userInfo.value.avatar,
       bio: formData.bio,
-      phone: formData.phone,
       email: formData.email,
       location: formData.location
     }
+    if (!formData.phoneVerified) payload.phone = formData.phone
     payload.nickname = formData.nickname.trim()
     if (provinceOptions.value.length && communitySelectionActive.value && formData.communityCode) {
       payload.provinceCode = formData.provinceCode
@@ -1089,6 +1092,7 @@ function loadUserInfo() {
       formData.avatar = data.avatar || ''
       formData.bio = data.bio || ''
       formData.phone = data.phone || ''
+      formData.phoneVerified = data.phoneVerified === true
       formData.email = data.email || ''
       if (!locationEdited.value && !autoLocationCancelled && !String(formData.location || '').trim()) formData.location = data.location || ''
       loadCommunityTree(data.communityCode || '')

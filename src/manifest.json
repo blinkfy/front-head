@@ -2,8 +2,8 @@
     "name" : "分投侠",
     "appid" : "__UNI__0B093BC",
     "description" : "",
-    "versionName" : "1.4.16",
-    "versionCode" : 148,
+    "versionName" : "1.4.17",
+    "versionCode" : 149,
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,

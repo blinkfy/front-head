@@ -359,21 +359,20 @@ export default {
       this.isDark = theme === 'dark';
     },
     async loadContactPhone() {
-      const cachedPhone = String(uni.getStorageSync('userPhone') || '').trim();
-      if (cachedPhone) {
-        this.contactPhone = cachedPhone;
-        return;
-      }
+      const userId = this.bookingLocationOwner();
+      const cached = uni.getStorageSync('userPhone');
       try {
         const res = await getUserProfile();
+        if (userId !== this.bookingLocationOwner()) return;
         const data = this.extractData(res) || {};
         const phone = String(data.phone || '').trim();
-        if (phone) {
-          this.contactPhone = phone;
-          uni.setStorageSync('userPhone', phone);
-        }
+        this.contactPhone = phone;
+        if (userId) uni.setStorageSync('userPhone', { userId, phone });
       } catch (e) {
         console.warn('获取用户联系方式失败:', e);
+        if (userId && userId === this.bookingLocationOwner() && cached?.userId === userId) {
+          this.contactPhone = cached.phone || '';
+        }
       }
     },
     bookingLocationOwner() {
@@ -593,12 +592,14 @@ export default {
       }
     },
     async syncProfileAfterBooking() {
+      const userId = this.bookingLocationOwner();
       try {
         const res = await getUserProfile();
+        if (userId !== this.bookingLocationOwner()) return;
         const data = this.extractData(res) || {};
         const payload = {};
         // 用户信息中 phone 为空 → 同步
-        if (!String(data.phone || '').trim() && this.contactPhone.trim()) {
+        if (data.phoneVerified !== true && !String(data.phone || '').trim() && this.contactPhone.trim()) {
           payload.phone = this.contactPhone.trim();
         }
         // 用户信息中 location 为空 → 同步
@@ -608,7 +609,9 @@ export default {
         if (Object.keys(payload).length > 0) {
           await updateUserProfile(payload);
           // 更新缓存
-          if (payload.phone) uni.setStorageSync('userPhone', payload.phone);
+          if (payload.phone && userId && userId === this.bookingLocationOwner()) {
+            uni.setStorageSync('userPhone', { userId, phone: payload.phone });
+          }
           if (payload.location) uni.setStorageSync('bookingAddress', payload.location);
         }
       } catch (e) {

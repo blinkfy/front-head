@@ -157,7 +157,7 @@ function checkTheme() {
   isDarkTheme.value = theme === 'dark'
 }
 
-const currentVersion = manifest?.versionName || '1.4.16'
+const currentVersion = manifest?.versionName || '1.4.17'
 
 function downloadApp() {
   const url = appDownloadUrl(baseUrl)

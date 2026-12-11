@@ -9,7 +9,7 @@
     v-model:username="username" v-model:password="password" v-model:show-password="showPwd"
     v-model:remember-me="rememberMe" v-model:captcha-input="captchaInput"
     :loading="isLoading" :mfa="mfaState" :show-captcha="showCaptcha" :captcha-hint="captchaHint"
-    @login="onLogin(false)" @qr-login="onQrLogin" @mfa-method="mfaPanel?.selectExternal($event)" @mfa-choices="mfaPanel?.showChoices()" @mfa-cancel="mfaPanel?.cancel()">
+    @login="onLogin(false)" @qr-login="onQrLogin" @password-reset="openPasswordReset" @mfa-method="mfaPanel?.selectExternal($event)" @mfa-choices="mfaPanel?.showChoices()" @mfa-cancel="mfaPanel?.cancel()">
     <!-- #ifdef H5 || APP-PLUS -->
     <template #biometric><button v-if="biometricAvailable" class="biometric-login-entry" :disabled="isLoading" @click.stop.prevent="onBiometricLogin">{{ biometricLabel }}</button><button v-if="biometricSwitchable" class="biometric-account-switch" :disabled="isLoading" @click.stop.prevent="onSwitchBiometricAccount">切换账号</button></template>
     <!-- #endif -->
@@ -165,6 +165,7 @@
               </view>
               <text class="remember-text">记住我</text>
             </view>
+            <button class="forgot-link" :disabled="isLoading" @click.stop="openPasswordReset">忘记密码？</button>
           </view>
           <!-- 登录按钮 -->
           <button type="submit" class="login-btn" @click="onLogin(false)" :disabled="isLoading" id="loginBtn">
@@ -704,6 +705,8 @@ function onRegister() {
   // #endif
   uni.navigateTo({ url: '/pages/register/register' })
 }
+
+function openPasswordReset() { uni.navigateTo({ url: '/pages-nonTheme/phone-password-reset?theme=light' }) }
 </script>
 
 <style scoped>
@@ -1377,8 +1380,12 @@ function onRegister() {
 .options-row {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
 }
+
+.forgot-link { margin: 0; padding: 0; min-height: 72rpx; line-height: 72rpx; font-size: 26rpx; font-weight: 600; color: #087961; background: transparent; }
+.forgot-link::after { border: 0; }
+.forgot-link:active, .forgot-link[disabled] { opacity: .6; background: transparent; }
 
 .remember-me {
   display: flex;

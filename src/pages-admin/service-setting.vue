@@ -330,10 +330,20 @@
               <div v-if="databaseHandover.backup?.lastSuccessAt" class="handover-fact"><span class="runtime-label">最近备份</span><strong class="handover-fact-value">{{ formatCheckedAt(databaseHandover.backup.lastSuccessAt) }}</strong></div>
             </div>
             <div class="handover-checkpoint">
-              <span class="runtime-label">同步位置</span>
+              <span class="runtime-label">镜像同步位置</span>
               <span class="handover-position">{{ handoverCheckpointText }}</span>
               <button v-if="handoverCheckpointText !== '暂无同步位置'" class="diagnostic-link" @click="copyHandoverCheckpoint" type="button">复制位置</button>
             </div>
+            <div v-if="databaseHandover.writer === 'sqlite' && databaseHandover.handover.held" class="handover-checkpoint">
+              <span class="runtime-label">同步至 MySQL</span>
+              <span class="handover-position">{{ reverseSyncStatusLabel }}</span>
+              <span class="runtime-label">最近回执位置</span>
+              <span class="handover-position">{{ reverseSyncPositionText }}</span>
+            </div>
+            <div v-if="databaseHandover.writer === 'sqlite' && databaseHandover.handover.held" class="retirement-note">
+              {{ reverseSyncCatchupText }} MySQL 连通后会继续回补；要切回 MySQL 写入，请执行“恢复自动选库”。
+            </div>
+            <div v-if="databaseHandover.writer === 'sqlite' && databaseHandover.handover.held && databaseHandover.reverseSync?.error" class="retirement-reason">回补错误：{{ databaseHandover.reverseSync.error }}</div>
             <div v-if="databaseHandover.handover.reason" class="retirement-reason">阻断原因：{{ databaseHandover.handover.reason }}</div>
             <div v-if="handoverNotice" class="retirement-note">{{ handoverNotice }}</div>
             <div v-if="handoverActionOptions.length" class="retirement-actions">
@@ -639,7 +649,7 @@ const mirrorStatusLabel = computed(() => {
   const state = mirrorStateLabels[mirror.state] || mirror.state || '状态未知'
   return `${mirror.enabled ? '已启用' : '未启用'} · ${state}`
 })
-const backupStatusLabel = computed(() => ({
+const backupStatusLabel = computed(() => databaseHandover.value?.backup?.waitReason === 'memory_pressure' ? '等待内存余量' : ({
   disabled: '已关闭', unconfigured: '未配置私有备份存储', checking: '检查存储中', waiting: '等待备份',
   running: '备份中', ready: '已备份', failed: '备份失败', 'cleanup-failed': '过期清理失败'
 })[databaseHandover.value?.backup?.state] || '状态未知')
@@ -647,6 +657,20 @@ const handoverCheckpointText = computed(() => {
   const checkpoint = databaseHandover.value?.mirror?.checkpoint
   if (!checkpoint || (!checkpoint.file && checkpoint.position == null)) return '暂无同步位置'
   return [checkpoint.file, checkpoint.position == null ? '' : String(checkpoint.position)].filter(Boolean).join(' : ')
+})
+const reverseSyncStateLabels = {
+  checking: '检查中', offline: 'MySQL 离线', waiting: '等待回补', syncing: '回补中',
+  'caught-up': '已追平', 'waiting-memory': '等待内存余量', failed: '回补失败'
+}
+const reverseSyncStatusLabel = computed(() => {
+  const reverseSync = databaseHandover.value?.reverseSync
+  return reverseSync ? reverseSyncStateLabels[reverseSync.state] || '状态未知' : '暂无状态（旧版接口）'
+})
+const reverseSyncPositionText = computed(() => databaseHandover.value?.reverseSync?.position || '暂无回执位置')
+const reverseSyncCatchupText = computed(() => {
+  const reverseSync = databaseHandover.value?.reverseSync
+  if (!reverseSync) return '当前接口未提供回补状态，暂无法确认是否追平。'
+  return reverseSync.state === 'caught-up' ? '回补已到达最新写入位置。' : '回补尚未追平最新写入位置。'
 })
 const handoverActionLabels = { 'pause-mirror': '暂停镜像', 'resume-mirror': '恢复镜像', 'plan-sqlite': '计划转入 SQLite', 'prepare-unmount': '准备卸载数据卷', 'resume-auto': '恢复自动选库', recheck: '重新检查' }
 const handoverActionOptions = computed(() => (databaseHandover.value?.actions || [])
@@ -733,6 +757,13 @@ function loadDatabaseHandover() {
           detachRequested: data.handover.detachRequested === true,
           canReattach: data.handover.canReattach === true
         },
+        reverseSync: data.reverseSync && typeof data.reverseSync === 'object'
+          ? {
+              state: String(data.reverseSync.state || ''),
+              position: typeof data.reverseSync.position === 'string' ? data.reverseSync.position : null,
+              error: typeof data.reverseSync.error === 'string' ? data.reverseSync.error : null
+            }
+          : null,
         actions: Array.isArray(data.actions) ? data.actions.filter(action => typeof action === 'string') : []
       }
     },

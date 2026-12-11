@@ -149,6 +149,10 @@
 					}
 				},
 				{
+					"path": "phone-password-reset",
+					"style": { "navigationStyle": "custom", "navigationBarTextStyle": "white" }
+				},
+				{
 					"path": "edit-profile",
 					"style": {
 						"navigationStyle": "custom",

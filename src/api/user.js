@@ -10,7 +10,7 @@ export async function register(data) {
   url = '/api/wechat/register'
   payload = { ...data, nickname: data.username, wechatCode: await getWechatLoginCode(uni) }
   // #endif
-  const requestOptions = { url, method: 'POST', data: payload }
+  const requestOptions = { url, method: 'POST', data: payload, silent: true }
   // #ifdef H5
   requestOptions.header = { 'X-Client-Platform': 'h5' }
   // #endif
@@ -18,6 +18,19 @@ export async function register(data) {
   requestOptions.header = { 'X-Client-Platform': 'app' }
   // #endif
   return request(requestOptions)
+}
+
+export function sendPhoneSms(phone, purpose, options = {}) {
+  const data = purpose === 'register' ? { phone, purpose, username: options.username } : { phone, purpose }
+  return request({ url: '/api/phone/sms/send', method: 'POST', data, needAuth: options.needAuth === true, silent: true })
+}
+
+export function resetPasswordByPhone(data) {
+  return request({ url: '/api/phone/password/reset', method: 'POST', data, silent: true })
+}
+
+export function bindPhone(data) {
+  return request({ url: '/api/phone/bind', method: 'POST', data, needAuth: true, silent: true })
 }
 
 export async function login(data, options = {}) {

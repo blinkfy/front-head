@@ -47,7 +47,7 @@
       <!-- 注册表单 -->
       <form class="register-form" @submit.prevent="onRegister">
         <view class="form-group">
-          <view class="form-label"><ManifestIcon id="user_profile" /> 用户名</view>
+          <view class="form-label"><ManifestIcon id="user_profile" size="32rpx" /><text>用户名</text></view>
           <view class="input-wrapper-simple">
             <input
               v-model="username"
@@ -59,16 +59,15 @@
               maxlength="20"
               class="form-input-simple"
               :type="usernameInputType"
-              @confirm="onRegister"
-              @keyup.enter="onRegister"
-              @keyup="handleKeyup"
+              confirm-type="next"
+              @confirm="focusField('password')"
             />
           </view>
           <text v-if="fieldErrors.username" class="field-error" role="alert">{{ fieldErrors.username }}</text>
         </view>
         
         <view class="form-group">
-          <view class="form-label"><ManifestIcon id="password" /> 密码</view>
+          <view class="form-label"><ManifestIcon id="password" size="32rpx" /><text>密码</text></view>
           <view class="input-wrapper-simple">
             <input
               v-model="password"
@@ -80,9 +79,8 @@
               placeholder="请输入密码"
               maxlength="20"
               class="form-input-simple"
-              @confirm="onRegister"
-              @keyup.enter="onRegister"
-              @keyup="handleKeyup"
+              confirm-type="next"
+              @confirm="focusField('confirmPwd')"
             />
             <view class="pwd-toggle" role="button" tabindex="0" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @keydown.enter.prevent="togglePassword" @keydown.space.prevent="togglePassword" @click="togglePassword">
               <image class="toggle-icon" :src="showPwd ? '/static/icons/visibility_off_32.webp.png' : '/static/icons/visibility_32.webp.png'" mode="aspectFit" />
@@ -92,7 +90,7 @@
         </view>
         
         <view class="form-group">
-          <view class="form-label"><ManifestIcon id="password" /> 确认密码</view>
+          <view class="form-label"><ManifestIcon id="password" size="32rpx" /><text>确认密码</text></view>
           <view class="input-wrapper-simple">
             <input
               v-model="confirmPwd"
@@ -104,9 +102,8 @@
               placeholder="请再次输入密码"
               maxlength="20"
               class="form-input-simple"
-              @confirm="onRegister"
-              @keyup.enter="onRegister"
-              @keyup="handleKeyup"
+              confirm-type="next"
+              @confirm="focusField('phone')"
             />
             <view class="pwd-toggle" role="button" tabindex="0" :aria-label="showConfirmPwd ? '隐藏确认密码' : '显示确认密码'" @keydown.enter.prevent="toggleConfirmPassword" @keydown.space.prevent="toggleConfirmPassword" @click="toggleConfirmPassword">
               <image class="toggle-icon" :src="showConfirmPwd ? '/static/icons/visibility_off_32.webp.png' : '/static/icons/visibility_32.webp.png'" mode="aspectFit" />
@@ -115,11 +112,30 @@
           <text v-if="fieldErrors.confirmPwd" class="field-error" role="alert">{{ fieldErrors.confirmPwd }}</text>
         </view>
 
-        <!-- 科技风验证码区域 -->
         <view class="form-group">
-          <view class="form-label"><ManifestIcon id="shield_captcha" /> 验证码</view>
-          <captcha-box v-model="captchaInput" ref="captchaRef" @confirm="onRegister" />
+          <view class="form-label"><ManifestIcon id="device_connect" size="32rpx" /><text>手机号</text></view>
+          <view class="input-wrapper-simple">
+            <input v-model="phone" :focus="focusedField === 'phone'" :aria-invalid="!!fieldErrors.phone" aria-label="手机号" type="number" maxlength="11" placeholder="请输入手机号" class="form-input-simple" />
+          </view>
+          <text v-if="fieldErrors.phone" class="field-error" role="alert">{{ fieldErrors.phone }}</text>
+        </view>
+
+        <!-- 图形验证码 -->
+        <view class="form-group">
+          <view class="form-label"><ManifestIcon id="shield_captcha" size="32rpx" /><text>图形验证码</text></view>
+          <captcha-box v-model="captchaInput" ref="captchaRef" @confirm="sendCode" />
           <text class="hint" v-if="captchaHint">{{ captchaHint }}</text>
+        </view>
+
+        <view class="form-group">
+          <view class="form-label"><ManifestIcon id="shield_captcha" size="32rpx" /><text>短信验证码</text></view>
+          <view class="sms-row">
+            <view class="input-wrapper-simple sms-input-wrap">
+              <input v-model="smsCode" :focus="focusedField === 'smsCode'" :aria-invalid="!!fieldErrors.smsCode" aria-label="短信验证码" type="number" maxlength="6" placeholder="请输入6位验证码" class="form-input-simple" @confirm="onRegister" />
+            </view>
+            <button class="sms-send" :disabled="isLoading || smsBusy || smsCountdown > 0" @click.prevent="sendCode">{{ smsBusy ? '发送中' : smsCountdown ? `${smsCountdown}s 后重发` : '获取验证码' }}</button>
+          </view>
+          <text v-if="fieldErrors.smsCode" class="field-error" role="alert">{{ fieldErrors.smsCode }}</text>
         </view>
 
         <!-- #ifdef APP-PLUS || MP-WEIXIN -->
@@ -193,8 +209,8 @@ let usernameInputType = 'text'
 usernameInputType = typeof uni.canIUse === 'function' && uni.canIUse('input.type.nickname') ? 'nickname' : 'text'
 // #endif
 const {
-  username, password, confirmPwd, fieldErrors, focusedField, isLoading, privacyAccepted,
-  captchaInput, captchaHint, captchaRef, webRegistrationAllowed, webRegistrationLoading,
+  username, password, confirmPwd, fieldErrors, focusedField, focusField, isLoading, privacyAccepted,
+  phone, smsCode, smsBusy, smsCountdown, sendCode, captchaInput, captchaHint, captchaRef, webRegistrationAllowed, webRegistrationLoading,
   webRegistrationError, refreshH5RegistrationPolicy, onRegister
 } = useRegistrationForm(loginUrl)
 const showPwd = ref(false)
@@ -249,12 +265,6 @@ function toggleConfirmPassword() {
   /* #endif */
 }
 
-// 键盘事件处理
-function handleKeyup(event) {
-  if (event.keyCode === 13 || event.key === 'Enter') {
-    onRegister()
-  }
-}
 
 // 页面加载时先生成一次
 // #ifdef H5 || APP-PLUS
@@ -394,7 +404,7 @@ onMounted(() => {
     0 16rpx 64rpx rgba(0, 0, 0, 0.4),
     0 0 80rpx rgba(64, 224, 255, 0.1),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.1);
-  padding: 50rpx 45rpx;
+  padding: 38rpx 45rpx;
   position: relative;
   z-index: 2;
   overflow: hidden;
@@ -419,7 +429,7 @@ onMounted(() => {
 /* 头部区域 */
 .register-header {
   text-align: center;
-  margin-bottom: 50rpx;
+  margin-bottom: 38rpx;
   position: relative;
 }
 
@@ -443,7 +453,7 @@ onMounted(() => {
 .app-logo {
   position: relative;
   display: inline-block;
-  margin-bottom: 30rpx;
+  margin-bottom: 22rpx;
 }
 
 .logo-image {
@@ -545,16 +555,22 @@ onMounted(() => {
   flex-direction: column;
   gap: 10rpx;
 }
+.sms-row { display: flex; align-items: center; gap: 12rpx; margin-bottom: 24rpx; }
+.sms-row .sms-input-wrap { flex: 1; min-width: 0; margin-bottom: 0; }
+.sms-send { flex: 0 0 176rpx; height: 84rpx; margin: 0; padding: 0; line-height: 84rpx; border-radius: 16rpx; background: #33466f; color: #dbeafe; font-size: 23rpx; white-space: nowrap; }
+.sms-send::after { border:0; }
 
 .form-group {
   position: relative;
 }
 
 .form-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
   font-size: 26rpx;
   color: #40e0ff;
-  margin-bottom: 12rpx;
+  margin-bottom: 18rpx;
   font-weight: 600;
   letter-spacing: 1rpx;
 }
@@ -800,7 +816,7 @@ onMounted(() => {
   box-shadow: 
     0 8rpx 32rpx rgba(64, 224, 255, 0.3),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.2);
-  margin-top: 20rpx;
+  margin-top: 12rpx;
 }
 
 .register-btn:disabled {
