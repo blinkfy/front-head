@@ -171,7 +171,7 @@ export function useRegistrationForm(loginUrl) {
     try {
       const result = await sendPhoneSms(value, 'register', { username: username.value })
       if (disposed) return
-      if (result?.code !== 0 || !result.data?.challengeId) throw new Error(result?.msg || '短信服务暂不可用，请稍后重试')
+      if (!result?.data?.challengeId) throw new Error(result?.msg || '短信服务暂不可用，请稍后重试')
       smsCountdown.value = 60
       smsTimer = setInterval(() => { smsCountdown.value--; if (smsCountdown.value <= 0) { clearInterval(smsTimer); smsTimer = null } }, 1000)
       if (phone.value.trim() !== value) return

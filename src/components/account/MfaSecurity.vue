@@ -192,6 +192,9 @@ async function confirmAction() {
   try {
     const result = await mfaRequest(action === 'verify' ? 'reauthenticate' : action === 'recovery' ? 'recovery-codes' : 'disable',
       { password: password.value, code: code.value.trim() }, token)
+    if (action === 'verify' && (!result?.mfaVerified || String(result.accountId) !== String(props.user?.id))) {
+      throw new Error('未能验证当前账号，请重试')
+    }
     if (await accept(result, token)) {
       password.value = ''; code.value = ''
       if (action === 'recovery') { recoveryCodes.value = result.recoveryCodes; saved.value = false; stage.value = 'saved' }

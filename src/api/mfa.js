@@ -7,8 +7,13 @@ export function mfaRequest(path, data = {}, token = '', method = 'POST') {
   return new Promise((resolve, reject) => uni.request({
     url: `${baseUrl.replace(/\/$/, '')}/api/mfa/${path}`, method, data, timeout: 15000,
     header: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    success: response => response.statusCode === 200 && response.data?.code === 0
-      ? resolve(response.data) : reject(new Error(response.data?.msg || '暂时无法完成验证，请稍后重试')),
+    success: ({ statusCode, data: result }) => {
+      const reauthenticated = path === 'reauthenticate' && statusCode === 202 &&
+        result?.code === 'DB_MIRROR_CONFIRMATION_PENDING' && result.mfaVerified === true &&
+        typeof result.token === 'string' && Boolean(result.token)
+      if ((statusCode === 200 && result?.code === 0) || reauthenticated) resolve(result)
+      else reject(new Error(result?.msg || '暂时无法完成验证，请稍后重试'))
+    },
     fail: () => reject(new Error('无法连接验证服务，请检查网络后重试'))
   })).finally(() => { setTimeout(finishTransition, 0) })
 }

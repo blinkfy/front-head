@@ -259,6 +259,7 @@ async function sendBindCode() {
   finally { bindBusy.value = false }
 }
 async function submitPhoneBind() {
+  if (bindBusy.value) return
   bindError.value = ''
   const phone = bindPhoneValue.value.trim()
   const smsCode = bindSmsCode.value.trim()
@@ -268,7 +269,13 @@ async function submitPhoneBind() {
   if (!smsCode) { bindError.value = '请输入短信验证码'; return }
   if (!bindPassword.value) { bindError.value = '请输入当前登录密码'; return }
   bindBusy.value = true
-  try { await bindPhone({ phone, smsCode, smsChallengeId: bindChallengeId.value, password: bindPassword.value }); bindPassword.value = ''; phoneBindOpen.value = false; uni.showToast({ title: '手机号已绑定', icon: 'success' }); await loadProfile() }
+  try {
+    await bindPhone({ phone, smsCode, smsChallengeId: bindChallengeId.value, password: bindPassword.value })
+    bindPassword.value = ''
+    phoneBindOpen.value = false
+    uni.showToast({ title: '手机号已绑定', icon: 'success' })
+    await loadProfile()
+  }
   catch (error) { bindError.value = (error?.reason || error?.data?.reason) === 'PHONE_ALREADY_BOUND' ? '该手机号已绑定其他账号，请登录已有账号' : error?.msg || error?.message || '绑定失败，请稍后重试' }
   finally { bindBusy.value = false }
 }
