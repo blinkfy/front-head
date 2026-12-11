@@ -24,7 +24,7 @@
       </view>
 
       <view class="settings-section">
-        <text class="section-title">手机号</text>
+        <text class="section-title">账号与安全</text>
         <view class="setting-item">
           <ManifestIcon class="item-icon" id="device_connect" size="44rpx" />
           <view class="item-info"><view class="item-heading"><text class="item-title">{{ profile.phoneVerified ? maskPhone(profile.phone) : '尚未绑定' }}</text><text class="status-tag" :class="{ bound: profile.phoneVerified }">{{ profile.phoneVerified ? '已验证' : '建议绑定' }}</text></view><text class="item-desc">{{ profile.phoneVerified ? '此号码用于账号安全与密码找回' : '绑定后可用于密码找回，不影响现有登录方式' }}</text></view>
@@ -37,10 +37,7 @@
           <text v-if="bindError" class="phone-bind-error">{{ bindError }}</text>
           <button class="phone-bind-submit" :disabled="bindBusy" @click="submitPhoneBind">{{ bindBusy ? '处理中…' : '确认绑定' }}</button>
         </view>
-      </view>
 
-      <view class="settings-section">
-        <text class="section-title">账号与密码</text>
         <view class="setting-item actionable" role="button" @click="goEditUsername">
           <ManifestIcon class="item-icon" id="edit_profile" size="44rpx" />
           <view class="item-info">
@@ -79,12 +76,7 @@
           <button class="retry-btn" :disabled="biometricBusy" @click="syncBiometricRevocations">同步撤销</button>
         </view>
         <!-- #endif -->
-      </view>
 
-      <view class="settings-section"><MfaSecurity ref="mfaSecurity" :dark="isDarkTheme" :user="profile" :prompt-owner="biometricPromptOwner" @changed="loadProfile().then(loadBiometric)" /></view>
-
-      <view class="settings-section">
-        <text class="section-title">微信登录</text>
         <view class="setting-item">
           <ManifestIcon class="item-icon" id="wechat" size="44rpx" />
           <view class="item-info">
@@ -114,6 +106,8 @@
         <view v-if="wechatSettingsLoaded && wechatBound" class="section-note">微信登录权限请在分投侠小程序中，使用绑定的微信管理。</view>
         <!-- #endif -->
       </view>
+
+      <view class="settings-section"><MfaSecurity ref="mfaSecurity" :dark="isDarkTheme" :user="profile" :prompt-owner="biometricPromptOwner" @changed="loadProfile().then(loadBiometric)" /></view>
 
       <view class="settings-section">
         <view class="section-title login-section-header">
@@ -266,10 +260,15 @@ async function sendBindCode() {
 }
 async function submitPhoneBind() {
   bindError.value = ''
-  if (!/^1[3-9]\d{9}$/.test(bindPhoneValue.value.trim()) || !bindSmsCode.value.trim() || !bindChallengeId.value || !bindPassword.value) { bindError.value = '请填写手机号、验证码和当前密码'; return }
-  if (bindPhoneValue.value.trim() !== bindChallengePhone.value) { bindError.value = '手机号已更改，请重新获取验证码'; return }
+  const phone = bindPhoneValue.value.trim()
+  const smsCode = bindSmsCode.value.trim()
+  if (!/^1[3-9]\d{9}$/.test(phone)) { bindError.value = '请输入正确的手机号'; return }
+  if (!bindChallengeId.value) { bindError.value = '请先在此页面获取短信验证码'; return }
+  if (phone !== bindChallengePhone.value) { bindError.value = '手机号已更改，请重新获取验证码'; return }
+  if (!smsCode) { bindError.value = '请输入短信验证码'; return }
+  if (!bindPassword.value) { bindError.value = '请输入当前登录密码'; return }
   bindBusy.value = true
-  try { await bindPhone({ phone: bindPhoneValue.value.trim(), smsCode: bindSmsCode.value.trim(), smsChallengeId: bindChallengeId.value, password: bindPassword.value }); bindPassword.value = ''; phoneBindOpen.value = false; uni.showToast({ title: '手机号已绑定', icon: 'success' }); await loadProfile() }
+  try { await bindPhone({ phone, smsCode, smsChallengeId: bindChallengeId.value, password: bindPassword.value }); bindPassword.value = ''; phoneBindOpen.value = false; uni.showToast({ title: '手机号已绑定', icon: 'success' }); await loadProfile() }
   catch (error) { bindError.value = (error?.reason || error?.data?.reason) === 'PHONE_ALREADY_BOUND' ? '该手机号已绑定其他账号，请登录已有账号' : error?.msg || error?.message || '绑定失败，请稍后重试' }
   finally { bindBusy.value = false }
 }

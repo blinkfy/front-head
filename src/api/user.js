@@ -20,9 +20,20 @@ export async function register(data) {
   return request(requestOptions)
 }
 
+function acceptCommittedPhoneResult(error, hasResult) {
+  const result = error?.data
+  // The backend retains the application result when only mirror confirmation is pending.
+  if (error?.statusCode === 202 && result?.code === 'DB_MIRROR_CONFIRMATION_PENDING' && hasResult(result.data)) {
+    return result
+  }
+  throw error
+}
+
 export function sendPhoneSms(phone, purpose, options = {}) {
   const data = purpose === 'register' ? { phone, purpose, username: options.username } : { phone, purpose }
   return request({ url: '/api/phone/sms/send', method: 'POST', data, needAuth: options.needAuth === true, silent: true })
+    .catch(error => acceptCommittedPhoneResult(error, result =>
+      typeof result?.challengeId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(result.challengeId)))
 }
 
 export function resetPasswordByPhone(data) {
@@ -31,6 +42,7 @@ export function resetPasswordByPhone(data) {
 
 export function bindPhone(data) {
   return request({ url: '/api/phone/bind', method: 'POST', data, needAuth: true, silent: true })
+    .catch(error => acceptCommittedPhoneResult(error, result => result?.phoneVerified === true && result.phone === data.phone))
 }
 
 export async function login(data, options = {}) {
