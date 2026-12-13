@@ -597,22 +597,10 @@ export default {
         const res = await getUserProfile();
         if (userId !== this.bookingLocationOwner()) return;
         const data = this.extractData(res) || {};
-        const payload = {};
-        // 用户信息中 phone 为空 → 同步
-        if (data.phoneVerified !== true && !String(data.phone || '').trim() && this.contactPhone.trim()) {
-          payload.phone = this.contactPhone.trim();
-        }
-        // 用户信息中 location 为空 → 同步
         if (!String(data.location || '').trim() && this.address.trim()) {
-          payload.location = this.address.trim();
-        }
-        if (Object.keys(payload).length > 0) {
-          await updateUserProfile(payload);
-          // 更新缓存
-          if (payload.phone && userId && userId === this.bookingLocationOwner()) {
-            uni.setStorageSync('userPhone', { userId, phone: payload.phone });
-          }
-          if (payload.location) uni.setStorageSync('bookingAddress', payload.location);
+          const location = this.address.trim();
+          await updateUserProfile({ location });
+          uni.setStorageSync('bookingAddress', location);
         }
       } catch (e) {
         console.warn('同步资料到用户信息失败:', e);

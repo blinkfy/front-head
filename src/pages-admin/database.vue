@@ -377,6 +377,10 @@
                                         <rich-text class="data-value highlight"
                                             :nodes="highlightText(item.username)"></rich-text>
                                     </view>
+                                    <view v-if="item.phone" class="data-row">
+                                        <text class="data-label">手机号:</text>
+                                        <text class="data-value" selectable>{{ item.phone }}</text>
+                                    </view>
                                     <view class="data-row">
                                         <text class="data-label">积分:</text>
                                         <text class="data-value" :style="{ color: isDark ? '#ffff80' : '#927000', fontWeight: 'bold' }">{{
@@ -1410,7 +1414,7 @@ const historyUpcyclingProcessing = ref(false)
 const imageProcessing = computed(() => deviceImageProcessing.value || avatarImageProcessing.value || historyImageProcessing.value || historyUpcyclingProcessing.value)
 const userProfileFields = [
     { key: 'nickname', label: '昵称' }, { key: 'bio', label: '个人简介' },
-    { key: 'phone', label: '手机号' }, { key: 'email', label: '邮箱' }, { key: 'location', label: '所在地' }
+    { key: 'email', label: '邮箱' }, { key: 'location', label: '所在地' }
 ]
 function isImageData(value) { return typeof value === 'string' && (/^data:image\//i.test(value) || /^[A-Za-z0-9+/]{100,}={0,2}$/.test(value)) }
 function onHistoryDeletedChange(event) {
@@ -1596,7 +1600,7 @@ function getInlineEditFields() {
             })]
         }
         if (currentTable.value === 'User') {
-            return [...fields, ...['username', 'nickname', 'bio', 'phone', 'email', 'location'].map(key => {
+            return [...fields, ...['username', 'nickname', 'bio', 'email', 'location'].map(key => {
                 const schema = getGenericSchema('User').find(field => field.key === key) || { key, type: 'STRING', allowNull: true }
                 return { ...schema, ...makeBulkField(key, schema.label || formatGenericFieldLabel(key), schema.type || 'STRING') }
             })]
@@ -3035,7 +3039,7 @@ function getBulkEditableFields() {
     const existing = fieldsByTable[table] || []
     // Special endpoints only accept their declared fields; retain their tailored editors.
     const extraSpecialFields = {
-        User: ['nickname', 'bio', 'phone', 'email', 'location'],
+        User: ['nickname', 'bio', 'email', 'location'],
         History: ['userId', 'userDeleted', 'userDeletedAt', 'resultDetail', 'communityNorm', 'communityDistrict'],
         Message: ['senderId', 'receiverId', 'refId'],
         Device: [], UserDevice: [], Chat: []
@@ -3110,7 +3114,7 @@ function handleAdd() {
 
     // 根据不同表设置默认值
     if (currentTable.value === 'User') {
-        editForm.value = { username: '', password: '', avatar: '', nickname: '', bio: '', phone: '', email: '', location: '', points: 0 }
+        editForm.value = { username: '', password: '', avatar: '', nickname: '', bio: '', email: '', location: '', points: 0 }
     } else if (currentTable.value === 'Device') {
         editForm.value = {
             name: '',
@@ -3456,6 +3460,9 @@ async function handleSave() {
         // 类型转换
         if (currentTable.value === 'User') {
             data.points = Number(data.points) || 0
+            delete data.phone
+            delete data.phoneVerified
+            delete data.phoneVerifiedAt
             delete data.community
             delete data.communityCode
             delete data.communityDistrict

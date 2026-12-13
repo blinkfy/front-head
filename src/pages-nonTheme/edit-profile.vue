@@ -102,17 +102,15 @@
         <!-- 联系电话 -->
         <view class="form-group">
           <view class="form-label">
-            <text class="label-text">{{ formData.phoneVerified ? '已验证手机号' : '联系电话' }}</text>
+            <text class="label-text">{{ formData.phoneVerified ? '已验证手机号' : '账号手机号' }}</text>
           </view>
-          <input 
-            v-model="formData.phone" 
-            type="tel" 
-            :placeholder="formData.phoneVerified ? '已验证手机号不可在此修改' : '请输入手机号码'"
-            maxlength="11"
+          <input
+            :value="formData.phone"
+            placeholder="尚未绑定"
             class="form-input"
-            :disabled="formData.phoneVerified"
+            disabled
           />
-          <view v-if="formData.phoneVerified" class="input-hint">已验证手机号用于账号安全，请在账号与安全中查看绑定状态</view>
+          <view class="input-hint">在「账号与安全」中通过短信验证绑定或更换手机号</view>
         </view>
 
         <!-- 邮箱 -->
@@ -1046,7 +1044,6 @@ async function saveProfile() {
       email: formData.email,
       location: formData.location
     }
-    if (!formData.phoneVerified) payload.phone = formData.phone
     payload.nickname = formData.nickname.trim()
     if (provinceOptions.value.length && communitySelectionActive.value && formData.communityCode) {
       payload.provinceCode = formData.provinceCode

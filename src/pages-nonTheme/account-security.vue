@@ -28,14 +28,14 @@
         <view class="setting-item">
           <ManifestIcon class="item-icon" id="device_connect" size="44rpx" />
           <view class="item-info"><view class="item-heading"><text class="item-title">{{ profile.phoneVerified ? maskPhone(profile.phone) : '尚未绑定' }}</text><text class="status-tag" :class="{ bound: profile.phoneVerified }">{{ profile.phoneVerified ? '已验证' : '建议绑定' }}</text></view><text class="item-desc">{{ profile.phoneVerified ? '此号码用于账号安全与密码找回' : '绑定后可用于密码找回，不影响现有登录方式' }}</text></view>
-          <button v-if="!profile.phoneVerified" class="retry-btn" @click="togglePhoneBind">{{ phoneBindOpen ? '收起' : '绑定手机号' }}</button>
+          <button class="retry-btn" @click="togglePhoneBind">{{ phoneBindOpen ? '收起' : profile.phoneVerified ? '更换手机号' : '绑定手机号' }}</button>
         </view>
-        <view v-if="phoneBindOpen && !profile.phoneVerified" class="phone-bind-form">
-          <input v-model="bindPhoneValue" class="phone-field" type="number" maxlength="11" placeholder="手机号" />
+        <view v-if="phoneBindOpen" class="phone-bind-form">
+          <input v-model="bindPhoneValue" class="phone-field" type="number" maxlength="11" :placeholder="profile.phoneVerified ? '新手机号' : '手机号'" />
           <view class="phone-code-row"><input v-model="bindSmsCode" class="phone-field" type="number" maxlength="6" placeholder="短信验证码" /><button class="retry-btn" :disabled="bindBusy || bindCountdown > 0" @click="sendBindCode">{{ bindBusy ? '发送中' : bindCountdown ? `${bindCountdown}s` : '获取验证码' }}</button></view>
           <input v-model="bindPassword" class="phone-field" password maxlength="64" placeholder="当前登录密码" />
           <text v-if="bindError" class="phone-bind-error">{{ bindError }}</text>
-          <button class="phone-bind-submit" :disabled="bindBusy" @click="submitPhoneBind">{{ bindBusy ? '处理中…' : '确认绑定' }}</button>
+          <button class="phone-bind-submit" :disabled="bindBusy" @click="submitPhoneBind">{{ bindBusy ? '处理中…' : profile.phoneVerified ? '确认更换' : '确认绑定' }}</button>
         </view>
 
         <view class="setting-item actionable" role="button" @click="goEditUsername">
@@ -247,7 +247,10 @@ const profile = ref(readCachedProfile())
 const phoneBindOpen = ref(false), bindPhoneValue = ref(''), bindSmsCode = ref(''), bindPassword = ref(''), bindChallengeId = ref(''), bindChallengePhone = ref(''), bindBusy = ref(false), bindCountdown = ref(0), bindError = ref('')
 let bindTimer
 function maskPhone(value) { const phone = String(value || ''); return phone.length === 11 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone }
-function togglePhoneBind() { phoneBindOpen.value = !phoneBindOpen.value; if (phoneBindOpen.value && !bindPhoneValue.value) bindPhoneValue.value = String(profile.value.phone || '') }
+function togglePhoneBind() {
+  phoneBindOpen.value = !phoneBindOpen.value
+  if (phoneBindOpen.value && !profile.value.phoneVerified && !bindPhoneValue.value) bindPhoneValue.value = String(profile.value.phone || '')
+}
 async function sendBindCode() {
   bindError.value = ''
   const phone = bindPhoneValue.value.trim()
@@ -271,9 +274,15 @@ async function submitPhoneBind() {
   bindBusy.value = true
   try {
     await bindPhone({ phone, smsCode, smsChallengeId: bindChallengeId.value, password: bindPassword.value })
+    const wasVerified = profile.value.phoneVerified
+    profile.value = { ...profile.value, phone, phoneVerified: true }
+    bindPhoneValue.value = ''
+    bindSmsCode.value = ''
     bindPassword.value = ''
+    bindChallengeId.value = ''
+    bindChallengePhone.value = ''
     phoneBindOpen.value = false
-    uni.showToast({ title: '手机号已绑定', icon: 'success' })
+    uni.showToast({ title: wasVerified ? '手机号已更换' : '手机号已绑定', icon: 'success' })
     await loadProfile()
   }
   catch (error) { bindError.value = (error?.reason || error?.data?.reason) === 'PHONE_ALREADY_BOUND' ? '该手机号已绑定其他账号，请登录已有账号' : error?.msg || error?.message || '绑定失败，请稍后重试' }
