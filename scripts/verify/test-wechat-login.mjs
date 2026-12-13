@@ -313,6 +313,31 @@ async function testPasswordLoginFlow() {
     assert.equal(runtime.getStorageSync('userInfo'), undefined)
     assertNoPersistedCode(runtime)
   })
+
+  await scenario('phone login uses the resolved username for WeChat binding and account merge', async () => {
+    const submittedPhone = '13800000001'
+    const credentials = { username: submittedPhone, password: 'secret' }
+    const runtime = fakeRuntime(['login-code', 'bind-code', 'preview-code', 'commit-code'], [{ confirm: true }])
+    const submitted = []
+    const flow = createWechatPasswordLoginFlow({
+      runtime,
+      async login(data) {
+        submitted.push(data.username)
+        return data.confirmBind
+          ? { data: { needMerge: true, sourceAccount: 'resolved-user' } }
+          : { data: { needConfirmBind: true, targetAccount: 'resolved-user' } }
+      },
+      async previewMerge(data) {
+        assert.equal(data.sourceUsername, 'resolved-user')
+        assert.equal(data.sourcePassword, credentials.password)
+        return { data: { mergeTicket: 'fixture', keepB: { canMerge: true } } }
+      },
+      chooseMerge: async () => 'verified',
+      commitMerge: async () => ({ token: 'merged-session' })
+    })
+    assert.equal((await flow(credentials)).token, 'merged-session')
+    assert.deepEqual(submitted, [submittedPhone, 'resolved-user'])
+  })
 }
 
 function extractAsyncFunction(source, name) {
@@ -601,9 +626,10 @@ async function testLoginSfcPlatforms() {
     const source = await readFile(new URL(`../../${filename}`, import.meta.url), 'utf8')
     const { descriptor, errors } = parse(source, { filename })
     assert.equal(errors.length, 0, `${theme}: SFC parse should succeed`)
-    for (const target of ['mp-weixin', 'h5']) {
+    const platforms = { 'mp-weixin': { MP: true, MP_WEIXIN: true }, h5: { H5: true, WEB: true }, app: { APP: true, APP_PLUS: true } }
+    for (const [target, flags] of Object.entries(platforms)) {
       await scenario(`${theme} login SFC compiles for ${target}`, () => {
-        const context = { ...defaults, ...(target === 'mp-weixin' ? { MP: true, MP_WEIXIN: true } : { H5: true, WEB: true }) }
+        const context = { ...defaults, ...flags }
         const script = preprocess(descriptor.scriptSetup.content, context, 'js')
         compileScript({ ...descriptor, scriptSetup: { ...descriptor.scriptSetup, content: script } }, { id: `wechat-${theme}-${target}` })
         const template = preprocess(descriptor.template.content, context, 'html')

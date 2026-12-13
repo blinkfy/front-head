@@ -82,7 +82,7 @@ function mapContext(source, options, lookup) {
     mapViewOwner: () => context.accountToken, ensureH5Sdk: () => context.sdkCalls++,
     mapViewScope: () => `${context.mapViewEpoch}|${context.accountToken}`, resolveMapViewCard, request: lookup,
     onH5MarkerClicked: (_, pointValue) => { context.selectedMarker.value = { ...pointValue, title: pointValue.name } },
-    uni: { setNavigationBarTitle() {}, showToast() {} }, submitCalls: 0, submitReport() { this.submitCalls++ } }
+    uni: { setNavigationBarTitle() {}, showToast() {} }, routeCalls: [], showWalkingRoute(point) { context.routeCalls.push(point) }, submitCalls: 0, submitReport() { this.submitCalls++ } }
   vm.createContext(context)
   context.openReport = report.reportErrorMarker
   const start = source.indexOf('async function initializeViewedPoint()')
@@ -101,6 +101,14 @@ for (const [name, source] of [['light', lightMap], ['dark', darkMap]]) {
   assert.equal(map.reportPhotos.value.length, 0, `${name} map clears stale photos before opening the form`)
   assert.equal(map.showReportModal.value, true)
   assert.equal(map.submitCalls, 0, 'opening the report form never submits it')
+
+  const routeMap = mapContext(source, { mode: 'view', pointId: '17', walking: '1' }, async () => ({ code: 0, data: point }))
+  await routeMap.initializeView()
+  assert.equal(routeMap.routeCalls.length, 1, `${name} map starts the walking route`)
+  assert.equal(routeMap.routeCalls[0].id, '17')
+  const sharedMap = mapContext(source, { mode: 'view', lat: '25', lng: '121', walking: '1' }, async () => { throw new Error('unexpected lookup') })
+  await sharedMap.initializeView()
+  assert.equal(sharedMap.routeCalls.length, 0, `${name} shared locations retain their existing navigation`)
 
   let resolvePoint
   const disposed = mapContext(source, { mode: 'view', pointId: '17', report: '1', reason }, () => new Promise(resolve => { resolvePoint = resolve }))

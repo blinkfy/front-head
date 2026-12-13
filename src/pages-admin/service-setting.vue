@@ -125,7 +125,7 @@
               <view class="row-dot dot-blue"></view>
               <div>
                 <div class="label">供应商密钥{{ llmCredentials[form.provider] ? '已配置' : '未配置' }}</div>
-                <div class="desc">{{ form.provider === 'deepseek' ? '在服务端配置 DEEPSEEK_API_KEY；可用 DEEPSEEK_BASE_URL 自定义接口地址。联网搜索请选择 deepseek-flash，工具调用按官方标准另行计费。' : '在服务端配置 DASHSCOPE_API_KEY 或 QWEN_API_KEY' }}</div>
+                <div class="desc">{{ form.provider === 'deepseek' ? '在服务端配置 DEEPSEEK_API_KEY；可用 DEEPSEEK_BASE_URL 自定义接口地址。联网搜索请选择 deepseek-flash，工具调用按官方标准另行计费。' : form.provider === 'ark' ? '聊天与生图统一使用 DOUBao_API_KEY 和 DOUBao_BASE_URL；模型分别配置。联网搜索通过 Responses API 调用，需在方舟控制台开通联网内容插件，搜索次数另行计费。' : '在服务端配置 DASHSCOPE_API_KEY 或 QWEN_API_KEY' }}</div>
               </div>
             </div>
           </div>
@@ -136,10 +136,11 @@
               <view class="row-dot dot-purple"></view>
               <div>
                 <div class="label">模型名</div>
-                <div class="desc">{{ form.provider === 'deepseek' ? 'deepseek-flash 支持文字与图片；deepseek-v4-pro 仅支持文字' : '例如：qwen3.5-flash' }}</div>
+                <div class="desc">{{ form.provider === 'deepseek' ? 'deepseek-flash 支持文字与图片；deepseek-v4-pro 仅支持文字' : form.provider === 'ark' ? '例如：doubao-seed-2-0-mini-260428' : '例如：qwen3.5-flash' }}</div>
               </div>
             </div>
             <input v-if="form.provider === 'deepseek'" class="input" type="text" :value="form.deepseekModel" @input="form.deepseekModel = $event.detail.value" placeholder="deepseek-flash" />
+            <input v-else-if="form.provider === 'ark'" class="input" type="text" :value="form.arkModel" @input="form.arkModel = $event.detail.value" placeholder="doubao-seed-2-0-mini-260428" />
             <input v-else class="input" type="text" :value="form.model" @input="form.model = $event.detail.value" placeholder="qwen3.5-flash" />
           </div>
 
@@ -193,7 +194,7 @@
           </div>
 
           <!-- Thinking 强度 -->
-          <div class="row" :class="{ 'row-muted': !form.enableThinking }">
+          <div v-if="form.provider !== 'ark'" class="row" :class="{ 'row-muted': !form.enableThinking }">
             <div class="row-label-group">
               <view class="row-dot dot-purple"></view>
               <div>
@@ -418,6 +419,7 @@ let runtimeRequestId = 0
 const DEFAULT_FORM = {
   provider: 'qwen',
   deepseekModel: 'deepseek-flash',
+  arkModel: 'doubao-seed-2-0-mini-260428',
   allowWebRegistration: false,
   aiEnabled: true,
   communityChatEnabled: true,
@@ -433,10 +435,11 @@ const DEFAULT_FORM = {
 }
 
 const form = reactive({ ...DEFAULT_FORM })
-const llmCredentials = reactive({ qwen: false, deepseek: false })
+const llmCredentials = reactive({ qwen: false, deepseek: false, ark: false })
 const providerOptions = [
   { label: '阿里云百炼', value: 'qwen' },
-  { label: 'DeepSeek 官方 API', value: 'deepseek' }
+  { label: 'DeepSeek 官方 API', value: 'deepseek' },
+  { label: '火山方舟', value: 'ark' }
 ]
 const providerIndex = computed(() => Math.max(0, providerOptions.findIndex(option => option.value === form.provider)))
 function onProviderChange(event) {
@@ -513,8 +516,9 @@ function normalizeRecommendAlgorithm(input) {
 }
 
 function applyData(data) {
-  form.provider = data.provider === 'deepseek' ? 'deepseek' : 'qwen'
+  form.provider = ['deepseek', 'ark'].includes(data.provider) ? data.provider : 'qwen'
   form.deepseekModel = data.deepseekModel || 'deepseek-flash'
+  form.arkModel = data.arkModel || 'doubao-seed-2-0-mini-260428'
   if (data.llmCredentials) Object.assign(llmCredentials, data.llmCredentials)
   form.allowWebRegistration = !!data.allowWebRegistration
   form.aiEnabled = !!data.aiEnabled
@@ -913,6 +917,7 @@ function saveSettings() {
   const payload = {
     provider: form.provider,
     deepseekModel: (form.deepseekModel || '').trim() || 'deepseek-flash',
+    arkModel: (form.arkModel || '').trim() || 'doubao-seed-2-0-mini-260428',
     allowWebRegistration: form.allowWebRegistration,
     aiEnabled: form.aiEnabled,
     communityChatEnabled: form.communityChatEnabled,

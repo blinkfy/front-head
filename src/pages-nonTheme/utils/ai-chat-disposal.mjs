@@ -14,12 +14,12 @@ export function normalizeChatDisposalPoints(input) {
   })
 }
 
-export function disposalMapUrl(point, dark = false, reportReason = null) {
+export function disposalMapUrl(point, dark = false, reportReason = null, walking = false) {
   const value = normalizeChatDisposalPoints([point])[0]
   if (!value) throw new Error('投放点信息无效')
   const page = dark ? '/pages-dark/map/map' : '/pages/map/map'
   const report = typeof reportReason === 'string' ? `&report=1&reason=${encodeURIComponent(reportReason.trim().slice(0, 200))}` : ''
-  return `${page}?mode=view&pointId=${value.id}&lat=${value.latitude}&lng=${value.longitude}&name=${encodeURIComponent(value.name)}&address=${encodeURIComponent(value.description)}${report}`
+  return `${page}?mode=view&pointId=${value.id}&lat=${value.latitude}&lng=${value.longitude}&name=${encodeURIComponent(value.name)}&address=${encodeURIComponent(value.description)}${report}${walking ? '&walking=1' : ''}`
 }
 
 export function disposalRouteUrl(point) {
@@ -31,7 +31,7 @@ export function disposalRouteUrl(point) {
 
 // Refresh by platform ID before every action. Never navigate to model-generated coordinates
 // or use stale history coordinates when a point has been removed/unapproved.
-export function createDisposalActions({ loadPoint, navigateTo, openLocation, openRouteWindow, notify, onBusy, getScope, isCurrent = () => true }) {
+export function createDisposalActions({ loadPoint, navigateTo, notify, onBusy, getScope, isCurrent = () => true }) {
   let busy = false
   return async function openPoint(point, action = 'map', dark = false) {
     const id = String(point?.id || '')
@@ -39,24 +39,13 @@ export function createDisposalActions({ loadPoint, navigateTo, openLocation, ope
     const scope = getScope?.()
     busy = true
     onBusy?.(id)
-    let routeWindow
     try {
-      // Reserve the H5 window synchronously within the user gesture, before lookup.
-      if (action === 'route' && openRouteWindow) routeWindow = openRouteWindow()
       const result = await loadPoint(id)
-      if (!isCurrent(scope)) { routeWindow?.close?.(); return }
+      if (!isCurrent(scope)) return
       const current = result?.code === 0 ? normalizeChatDisposalPoints([result.data])[0] : null
       if (!current || current.id !== id) throw new Error('投放点已移除或暂不可用')
-      if (action === 'route' && openRouteWindow) {
-        if (!routeWindow) throw new Error('请允许打开地图窗口后重试')
-        routeWindow.location.href = disposalRouteUrl(current)
-      } else if (action === 'route') {
-        await openLocation({ latitude: current.latitude, longitude: current.longitude, name: current.name, address: current.description })
-      } else {
-        await navigateTo({ url: disposalMapUrl(current, dark, action === 'report' ? String(point.reportReason || '') : null) })
-      }
+      await navigateTo({ url: disposalMapUrl(current, dark, action === 'report' ? String(point.reportReason || '') : null, action === 'route') })
     } catch (error) {
-      routeWindow?.close?.()
       if (isCurrent(scope)) notify?.(error?.message || error?.msg || '暂时无法打开投放点，请稍后重试')
     } finally {
       busy = false

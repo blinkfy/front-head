@@ -80,17 +80,17 @@
           <view class="registration-relay-actions"><button size="mini" :disabled="isLoading" @click="mfaPanel?.showChoices()">其他验证方式</button><button size="mini" :disabled="isLoading" @click="mfaPanel?.cancel()">返回登录</button></view>
         </view>
         <form class="login-form" @submit.prevent="onLogin(false)">
-          <!-- 用户名输入 -->
+          <!-- 账号输入 -->
           <view class="input-group">
             <view class="input-label">
               <ManifestIcon class="label-icon" id="user_profile" />
-              <text class="label-text">用户名</text>
+              <text class="label-text">用户名 / 手机号</text>
             </view>
             <view class="input-wrap">
               <input
                 v-model="username"
                 :disabled="Boolean(mfaState)"
-                placeholder="请输入用户名"
+                :placeholder="mfaState ? '用户名' : '请输入用户名或手机号'"
                 maxlength="20"
                 class="form-input"
                 type="text"
@@ -567,7 +567,7 @@ async function completeLogin(res, isauto, isWechat = false, isBiometric = false)
     uni.setStorageSync('autoLogin', rememberMe.value)
   } else if (rememberMe.value) {
     uni.setStorageSync('savedUser', {
-      username: username.value,
+      username: loggedInUser?.username || username.value,
       password: password.value
     })
     uni.setStorageSync('autoLogin', true)
@@ -615,7 +615,7 @@ function onLogin(isauto) {
   // #ifdef MP-WEIXIN
   if (profileCompletionVisible.value) return
   // #endif
-  if (!username.value) return uni.showToast({ title: '请输入用户名', icon: 'none' })
+  if (!username.value) return uni.showToast({ title: '请输入用户名或手机号', icon: 'none' })
   if (!password.value) return uni.showToast({ title: '请输入密码', icon: 'none' })
   
   if (showCaptcha.value) {

@@ -77,8 +77,8 @@ const stopped = reason => Object.assign(new Error('本次未登录'), { reason, 
 export function createWechatPasswordLoginFlow({ runtime, login, previewMerge, commitMerge, chooseMerge }) {
   return async (credentials, isActive = () => true) => {
     clearWechatLoginSession(runtime)
-    const send = async confirmBind => login({
-      ...credentials, wechatCode: await getWechatLoginCode(runtime), confirmBind
+    const send = async (confirmBind, username = credentials.username) => login({
+      ...credentials, username, wechatCode: await getWechatLoginCode(runtime), confirmBind
     })
     let result = await send(false)
     if (!isActive()) throw stopped('LOGIN_CANCELLED')
@@ -89,12 +89,12 @@ export function createWechatPasswordLoginFlow({ runtime, login, previewMerge, co
         confirmText: '确认绑定', cancelText: '暂不绑定'
       })
       if (!answer.confirm || !isActive()) throw stopped('LOGIN_CANCELLED')
-      result = await send(true)
+      result = await send(true, result.data.targetAccount)
     }
     if (!isActive()) throw stopped('LOGIN_CANCELLED')
     if (result.data?.needMerge) {
       if (previewMerge && commitMerge && chooseMerge) {
-        const preview = await previewMerge({ sourceUsername: credentials.username,
+        const preview = await previewMerge({ sourceUsername: result.data.sourceAccount || credentials.username,
           sourcePassword: credentials.password, wechatCode: await getWechatLoginCode(runtime) })
         if (!isActive()) throw stopped('LOGIN_CANCELLED')
         const keepAccount = await chooseMerge(preview.data)

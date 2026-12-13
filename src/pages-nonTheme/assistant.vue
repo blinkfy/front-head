@@ -517,21 +517,11 @@ const streamingText = ref('')
 const streamingReasoning = ref('')   // 流式推理内容
 const streamingSearch = ref(null)
 const openingDisposalId = ref('')
-let openRouteWindow
-// #ifdef H5
-openRouteWindow = () => {
-  const target = window.open('', '_blank')
-  if (target) target.opener = null
-  return target
-}
-// #endif
 const openPointAction = createDisposalActions({
   getScope: pointActionScope,
   isCurrent: scope => !pageDisposed && scope === pointActionScope(),
   loadPoint: id => request({ url: `/api/ai/chat/disposal-point/${id}`, needAuth: true, silent: true, timeout: 6000 }),
   navigateTo: options => uni.navigateTo(options),
-  openLocation: options => uni.openLocation(options),
-  openRouteWindow,
   notify: message => uni.showToast({ title: message, icon: 'none' }),
   onBusy: id => { openingDisposalId.value = id }
 })

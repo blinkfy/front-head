@@ -82,32 +82,19 @@ assert.deepEqual(doubleCalls, ['lookup'], 'rapid double activation performs only
 lookupResolve({ code: 0, data: current })
 await doubleOne
 
-let routeResolve
 const routeEvents = []
-let reservedRouteTarget
 const routeAction = createDisposalActions({
-  loadPoint: async () => { routeEvents.push('lookup'); await new Promise(resolve => { routeResolve = resolve }); return { code: 0, data: current } },
-  openRouteWindow: () => { routeEvents.push('reserve-window'); reservedRouteTarget = { location: { href: '' }, close() { this.closed = true } }; return reservedRouteTarget },
-  notify: message => notices.push(message)
+  loadPoint: async () => ({ code: 0, data: current }),
+  navigateTo: options => routeEvents.push(options), notify: message => notices.push(message)
 })
-const routePromise = routeAction(point, 'route')
-assert.deepEqual(routeEvents.slice(0, 2), ['reserve-window', 'lookup'], 'route popup is reserved synchronously before awaiting latest-point lookup')
-routeResolve()
-await routePromise
-assert.equal(reservedRouteTarget.location.href, disposalRouteUrl(current))
-
-let nativeOptions
-const nativeRoute = createDisposalActions({ loadPoint: async () => ({ code: 0, data: current }), openLocation: options => { nativeOptions = options } })
-await nativeRoute(point, 'route')
-assert.deepEqual(nativeOptions, { latitude: current.latitude, longitude: current.longitude, name: current.name, address: current.description }, 'native route uses latest platform point fields')
+await routeAction(point, 'route', true)
+assert.deepEqual(routeEvents, [{ url: disposalMapUrl(current, true, null, true) }], 'route opens the in-app walking view using the latest point')
 
 for (const failed of [{ code: 404 }, { code: 503 }, { code: 0, data: { ...point, id: '99' } }]) {
-  const target = { location: { href: '' }, closed: false, close() { this.closed = true } }
-  const notifyList = []
-  const safe = createDisposalActions({ loadPoint: async () => failed, openRouteWindow: () => target, notify: message => notifyList.push(message) })
+  const opened = [], notifyList = []
+  const safe = createDisposalActions({ loadPoint: async () => failed, navigateTo: options => opened.push(options), notify: message => notifyList.push(message) })
   await safe(point, 'route')
-  assert.equal(target.closed, true, 'removed, unapproved or unavailable point closes the reserved route window')
-  assert.equal(target.location.href, '')
+  assert.equal(opened.length, 0, 'unavailable point does not open a route')
   assert.equal(notifyList.length, 1)
 }
 

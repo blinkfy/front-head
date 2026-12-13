@@ -218,6 +218,12 @@
           <!-- 中心标记 -->
           <view class="map-center-marker">📍</view>
         </view>
+        <scroll-view v-if="mapNearbyPlaces.length" class="map-nearby-places" scroll-y>
+          <view v-for="(place, index) in mapNearbyPlaces" :key="place.id || index" class="nearby-item" @click="selectMapNearbyPlace(place)">
+            <text class="nearby-name">{{ place.title || place.name }}</text>
+            <text class="nearby-addr">{{ place.address || place.addr }}</text>
+          </view>
+        </scroll-view>
         <view class="map-picker-footer">
           <view class="map-selected-addr">
             <text class="map-addr-label">已选：</text>
@@ -333,6 +339,7 @@ const supportsNickname = typeof uni.canIUse === 'function' && uni.canIUse('input
 const showMapPicker = ref(false)
 const mapSearchQuery = ref('')
 const mapSelectedAddress = ref('')
+const mapNearbyPlaces = ref([])
 const mapSelectedLat = ref(null)
 const mapSelectedLng = ref(null)
 let mapInstance = null
@@ -348,7 +355,8 @@ const nearbySearchQuery = ref('')
 const nearbyResults = ref([])
 const nearbyLoading = ref(false)
 const nearbyError = ref('')
-const nearbyLocation = ref(null)
+let nearbyLocation = null
+let nearbyRevision = 0
 
 const formData = reactive({
   username: '',
@@ -716,34 +724,6 @@ function fillCurrentLocation() {
     })
 }
 
-function getCurrentCoords() {
-  const useNativeLocation = isAppPlusPlatform() && typeof plus !== 'undefined'
-  const isWeixinMiniProgram = uni.getSystemInfoSync().uniPlatform === 'mp-weixin'
-  const locationTask = isWeixinMiniProgram
-    ? getUserLocationOnce('gcj02', { interactive: true, isCurrent: () => !pageUnmounted && !isSaving.value })
-    : useNativeLocation
-    ? getAppCurrentLocation()
-    : new Promise((resolve, reject) => {
-        if (typeof uni.getLocation !== 'function') {
-          reject(new Error('当前环境不支持定位'))
-          return
-        }
-        uni.getLocation({
-          type: 'gcj02',
-          geocode: false,
-          success: resolve,
-          fail: reject
-        })
-      })
-
-  return locationTask.then((res) => {
-    const lat = res && (res.latitude || (res.coords && res.coords.latitude))
-    const lng = res && (res.longitude || (res.coords && res.coords.longitude))
-    if (!lat || !lng) throw new Error('无法获取定位坐标')
-    return { lat, lng }
-  })
-}
-
 function openNearbyPicker() {
   showNearbyPicker.value = true
   nearbySearchQuery.value = ''
@@ -754,28 +734,32 @@ function openNearbyPicker() {
 
 function closeNearbyPicker() {
   showNearbyPicker.value = false
+  nearbyLocation = null
+  nearbyRevision++
 }
 
-function loadNearbyPlaces(keyword = '') {
+async function loadNearbyPlaces(keyword = '') {
+  const token = ++nearbyRevision
+  const current = () => !pageUnmounted && showNearbyPicker.value && token === nearbyRevision
+  const query = String(keyword || '').trim()
   nearbyLoading.value = true
   nearbyError.value = ''
-  getCurrentCoords()
-    .then(({ lat, lng }) => {
-      nearbyLocation.value = { lat, lng }
-      const query = String(keyword || '').trim() || '小区'
-      return searchPlaces(query, lat, lng, 2000)
-    })
-    .then((res) => {
-      const list = Array.isArray(res && res.data) ? res.data : []
-      nearbyResults.value = list
-      if (!list.length) nearbyError.value = '附近没有找到可选地点'
-    })
-    .catch((err) => {
-      nearbyError.value = (err && err.message) ? err.message : '加载附近地点失败'
-    })
-    .finally(() => {
-      nearbyLoading.value = false
-    })
+  try {
+    const { latitude, longitude } = nearbyLocation ||
+      await getUserLocationOnce('gcj02', { interactive: true, isCurrent: current })
+    if (!current()) return
+    nearbyLocation = { latitude, longitude }
+    const list = query
+      ? (await searchPlaces(query, latitude, longitude, 2000))?.data
+      : (await resolveLocationAddress(latitude, longitude, undefined, { includePois: true })).places
+    if (!current()) return
+    nearbyResults.value = Array.isArray(list) ? list : []
+    if (!nearbyResults.value.length) nearbyError.value = '附近没有推荐地点，可以搜索地点名称'
+  } catch (error) {
+    if (current()) nearbyError.value = error?.message || '加载附近地点失败'
+  } finally {
+    if (current()) nearbyLoading.value = false
+  }
 }
 
 function onNearbySearch() {
@@ -868,6 +852,7 @@ function openMapPicker() {
   showMapPicker.value = true
   mapSearchQuery.value = ''
   mapSelectedAddress.value = formData.location || ''
+  mapNearbyPlaces.value = []
   mapSelectedLat.value = null
   mapSelectedLng.value = null
   initMap(token)
@@ -913,7 +898,16 @@ async function initMap(token) {
     })
     if (formData.location && !coordinates) {
       mapSearchQuery.value = formData.location
-      searchAddress()
+      await searchAddress(true)
+    } else {
+      const selectionToken = mapSelectionRevision
+      const current = () => !pageUnmounted && showMapPicker.value && token === mapRevision && selectionToken === mapSelectionRevision
+      const point = coordinates ? { latitude: coordinates[0], longitude: coordinates[1] } :
+        await getUserLocationOnce('wgs84', { interactive: true, isCurrent: current }).catch(() => null)
+      if (!point || !current()) return
+      mapInstance.setView([point.latitude, point.longitude], 16)
+      placeMarker(point.latitude, point.longitude)
+      await reverseGeocode(point.latitude, point.longitude)
     }
   } catch (_) {
     if (!pageUnmounted && showMapPicker.value && token === mapRevision) uni.showToast({ title: '地图加载失败，请稍后重试', icon: 'none' })
@@ -942,24 +936,38 @@ function placeMarker(lat, lng) {
   })
 }
 
-async function reverseGeocode(lat, lng) {
+async function reverseGeocode(lat, lng, keepAddress = false) {
   const token = mapRevision
   const selectionToken = ++mapSelectionRevision
+  mapNearbyPlaces.value = []
   try {
-    const result = await resolveLocationAddress(lat, lng)
+    const result = await resolveLocationAddress(lat, lng, undefined, { includePois: true })
     if (pageUnmounted || !showMapPicker.value || token !== mapRevision || selectionToken !== mapSelectionRevision) return
-    mapSelectedAddress.value = result.address || `${lat},${lng}`
+    if (!keepAddress) mapSelectedAddress.value = result.address || `${lat},${lng}`
+    mapNearbyPlaces.value = result.places || []
   } catch {
-    if (!pageUnmounted && showMapPicker.value && token === mapRevision && selectionToken === mapSelectionRevision) mapSelectedAddress.value = `${lat},${lng}`
+    if (!keepAddress && !pageUnmounted && showMapPicker.value && token === mapRevision && selectionToken === mapSelectionRevision) mapSelectedAddress.value = `${lat},${lng}`
   }
 }
 
-async function searchAddress() {
+function selectMapNearbyPlace(place) {
+  if (!mapInstance) return
+  ++mapSelectionRevision
+  const { mapLatitude, mapLongitude } = place
+  mapInstance.setView([mapLatitude, mapLongitude], 16)
+  placeMarker(mapLatitude, mapLongitude)
+  const name = place.title || place.name
+  const address = place.address || place.addr
+  mapSelectedAddress.value = address && !address.includes(name) ? `${address} ${name}` : address || name
+}
+
+async function searchAddress(prefill = false) {
   // #ifdef H5
   const query = mapSearchQuery.value.trim()
   if (!query || !mapInstance) return
   const token = mapRevision
   const selectionToken = ++mapSelectionRevision
+  mapNearbyPlaces.value = []
   const center = mapInstance.getCenter()
   uni.showLoading({ title: '搜索中...' })
   try {
@@ -970,6 +978,7 @@ async function searchAddress() {
       mapInstance.setView([place.latitude, place.longitude], 16)
       placeMarker(place.latitude, place.longitude)
       mapSelectedAddress.value = place.address && place.name && !place.address.includes(place.name) ? `${place.address} ${place.name}` : place.address || place.name
+      if (prefill === true) await reverseGeocode(place.latitude, place.longitude, true)
     } else {
       uni.showToast({ title: '未找到该地址', icon: 'none' })
     }
@@ -1142,6 +1151,7 @@ onBeforeUnmount(() => {
   pageUnmounted = true
   autoLocationCancelled = true
   closeMapPicker()
+  closeNearbyPicker()
 })
 </script>
 
@@ -1676,6 +1686,12 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 600rpx;
   min-height: 400rpx;
+}
+
+.map-nearby-places {
+  height: 18vh;
+  padding: 0 26rpx;
+  box-sizing: border-box;
 }
 
 .map-container {

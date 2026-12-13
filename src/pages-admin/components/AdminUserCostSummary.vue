@@ -86,7 +86,7 @@ const chart = computed(() => {
     .map((point, i, list) => ({ ...point, first: list.length > 1 && i === 0, last: list.length > 1 && i === list.length - 1 }))
   return { width, maximum, points, lines, labels }
 })
-const fields = [{ key: 'qwenCost', label: '千问', color: '#159c78' }, { key: 'deepseekCost', label: 'DeepSeek', color: '#527de0' }, { key: 'imageCost', label: '生图', color: '#a66ed4' }, { key: 'speechCost', label: '语音', color: '#e9a34a' }, { key: 'identityCost', label: '实名', color: '#e26e82' }]
+const fields = [{ key: 'qwenCost', label: '千问', color: '#159c78' }, { key: 'deepseekCost', label: 'DeepSeek', color: '#527de0' }, { key: 'arkCost', label: '火山方舟', color: '#e66f4b' }, { key: 'imageCost', label: '生图', color: '#a66ed4' }, { key: 'speechCost', label: '语音', color: '#e9a34a' }, { key: 'identityCost', label: '实名', color: '#e26e82' }]
 const serviceTotal = computed(() => fields.reduce((sum, field) => sum + Math.max(0, Number(data.value?.totals?.[field.key]) || 0), 0))
 const serviceItems = computed(() => fields.map(field => {
   const value = Math.max(0, Number(data.value?.totals?.[field.key]) || 0)

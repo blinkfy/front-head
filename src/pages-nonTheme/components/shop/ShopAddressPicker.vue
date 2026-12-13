@@ -17,11 +17,9 @@
         <!-- #ifdef H5 -->
         <view :id="mapId" class="address-map"></view>
         <!-- #endif -->
-        <!-- #ifndef H5 -->
-        <scroll-view class="address-places" scroll-y>
-          <view v-for="(place, index) in places" :key="place.id || index" class="address-place" @click="selectPlace(place)"><text>{{ place.title || place.name }}</text><text class="address-hint">{{ place.address || place.addr }}</text></view>
+        <scroll-view v-if="places.length && !suggestions.length" class="address-places" scroll-y>
+          <view v-for="(place, index) in places" :key="place.id || index" class="address-place" @click="selectSuggestion(place)"><text>{{ place.title || place.name }}</text><text class="address-hint">{{ place.address || place.addr }}</text></view>
         </scroll-view>
-        <!-- #endif -->
         <text v-if="initializing" class="address-hint">正在定位附近位置…</text>
         <text v-else-if="searching" class="address-hint">正在加载位置…</text>
         <text v-if="error" class="address-error" role="alert">{{ error }}</text>
@@ -150,7 +148,7 @@ async function choose() {
   if (props.disabled || busy.value) return
   error.value = ''
   // #ifdef H5
-  opened.value = true; selected.value = ''; selectedParts.value = {}; query.value = ''
+  opened.value = true; selected.value = ''; selectedParts.value = {}; places.value = []; query.value = ''
   const token = ++revision
   initializing.value = true
   const nearbyLocation = getCoords().catch(() => null)
@@ -173,7 +171,7 @@ async function choose() {
       await pickPoint(current.latitude, current.longitude, current.accuracy)
     } else if (props.modelValue) {
       query.value = props.modelValue.slice(0, 100)
-      await search()
+      await search(true)
     } else error.value = '未能获取当前位置，可搜索地址或在地图上选点'
   } catch (reason) { if (active(token)) { initializing.value = false; showError(reason) } }
   return
@@ -183,13 +181,6 @@ async function choose() {
   if (platform === 'app' || platform === 'app-plus') {
     opened.value = true; selected.value = ''; selectedParts.value = {}; places.value = []; query.value = ''; coords = null
     await search()
-    const token = revision
-    if (coords && active(token) && opened.value && !selected.value) {
-      try {
-        const current = await resolveAddress(coords.latitude, coords.longitude, coords.accuracy)
-        if (active(token) && opened.value && !selected.value) { selected.value = current.address; selectedParts.value = current.parts; selectedCoordinates = { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy } }
-      } catch (_) { /* 附近地点列表仍可选择，不覆盖其加载结果。 */ }
-    }
     return
   }
   const token = ++revision
@@ -235,29 +226,35 @@ function showSuggestionOnMap({ latitude, longitude }) {
 async function pickPoint(latitude, longitude, accuracy) {
   const token = ++revision
   initializing.value = false
-  selected.value = ''; selectedParts.value = {}; error.value = ''; searching.value = true
+  selected.value = ''; selectedParts.value = {}; places.value = []; error.value = ''; searching.value = true
   placeMarker(latitude, longitude)
   try {
-    const result = await resolveAddress(latitude, longitude, accuracy)
-    if (active(token)) { selected.value = result.address; selectedParts.value = result.parts; selectedCoordinates = { latitude, longitude, accuracy } }
+    const result = await resolveAddress(latitude, longitude, accuracy, { includePois: true })
+    if (active(token)) {
+      selected.value = result.address; selectedParts.value = result.parts; selectedCoordinates = { latitude, longitude, accuracy }
+      places.value = result.places || []
+    }
   }
   catch (reason) { if (active(token)) showError(reason) }
   finally { if (token === revision) searching.value = false }
 }
 // #endif
-async function search() {
+async function search(prefill = false) {
   if (props.disabled || !opened.value || searching.value || initializing.value) return
   clearTimeout(suggestionTimer); ++suggestionRevision; suggestions.value = []
   const token = ++revision
+  const keyword = query.value.trim()
+  // #ifdef H5
+  if (!keyword) return
+  // #endif
   initializing.value = false
-  searching.value = true; selected.value = ''; selectedParts.value = {}; error.value = ''
+  searching.value = true; selected.value = ''; selectedParts.value = {}; places.value = []; error.value = ''
   let stage = 'location'
   try {
     // #ifdef H5
     stage = 'places'
-    if (!query.value.trim()) { error.value = '请输入要搜索的地址'; return }
     const center = map?.getCenter()
-    const results = await searchMapPlaces(query.value.trim(), { latitude: center?.lat ?? 35.86, longitude: center?.lng ?? 104.19, limit: 1 })
+    const results = await searchMapPlaces(keyword, { latitude: center?.lat ?? 35.86, longitude: center?.lng ?? 104.19, limit: 1 })
     if (!active(token)) return
     if (!results?.length) { error.value = '未找到该地址，请换个关键词'; return }
     const place = results[0]
@@ -265,11 +262,27 @@ async function search() {
     selectedCoordinates = { latitude: place.latitude, longitude: place.longitude }
     selected.value = joinAddress(place)
     selectedParts.value = place.parts || {}
+    if (prefill === true) {
+      const result = await resolveAddress(place.latitude, place.longitude, undefined, { includePois: true }).catch(() => null)
+      if (active(token)) places.value = result?.places || []
+    }
     // #endif
     // #ifndef H5
-    if (!coords) coords = await getCoords()
+    const current = coords || await getCoords()
+    if (!active(token)) return
+    coords = current
     stage = 'places'
-    const response = await searchPlaces(query.value.trim() || '小区', coords.latitude, coords.longitude, 2000)
+    if (!keyword) {
+      const result = await resolveAddress(current.latitude, current.longitude, current.accuracy, { includePois: true })
+      if (!active(token)) return
+      places.value = result.places || []
+      selected.value = result.address
+      selectedParts.value = result.parts
+      selectedCoordinates = current
+      if (!places.value.length && !selected.value) error.value = '可搜索地点或手动填写地址'
+      return
+    }
+    const response = await searchPlaces(keyword, current.latitude, current.longitude, 2000)
     if (!active(token)) return
     places.value = Array.isArray(response?.data) ? response.data : []
     if (!places.value.length) error.value = '附近没有找到地点，请换个关键词或手动填写'
@@ -306,7 +319,7 @@ function close() {
   mapAbort?.abort(); mapAbort = null
   ++revision; opened.value = false; searching.value = false; locating.value = false; initializing.value = false
   if (map) map.remove()
-  map = null; mapLibrary = null; marker = null; selectedCoordinates = null
+  map = null; mapLibrary = null; marker = null; coords = null; selectedCoordinates = null
 }
 onBeforeUnmount(() => { disposed = true; close() })
 </script>
@@ -329,6 +342,7 @@ onBeforeUnmount(() => { disposed = true; close() })
 .address-selected { display: block; margin: 20rpx 0; font-size: 26rpx; line-height: 1.6; overflow-wrap: anywhere; }
 .address-confirm { margin: 0; padding: 18rpx; line-height: 1.5; font-size: 28rpx; color: #fff; background: var(--shop-green); border-radius: 16rpx; }
 .address-places { height: 32vh; }
+.address-map + .address-places { height: 19vh; }
 .address-place { padding: 20rpx 0; border-bottom: 1rpx solid var(--shop-line); font-size: 26rpx; }
 .address-suggestions { max-height: 24vh; margin-bottom: 16rpx; }
 </style>

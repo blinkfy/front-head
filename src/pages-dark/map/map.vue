@@ -202,7 +202,7 @@
       </view>
       <WalkingRoutePreview v-if="walkingRoute" :route="walkingRoute" dark :can-locate="!!walkingPosition" @locate="locateOnWalkingMap" @navigate="openWalkingNavigation" @photo="openHistoryImage(selectedMarker)" @close="closeWalkingRoute" />
       <view v-else class="info-actions">
-        <button class="info-btn" @click="viewMode || selectedMarker.sharedLocation ? goNavigate(selectedMarker) : showWalkingRoute(selectedMarker)">{{ viewMode || selectedMarker.sharedLocation ? '导航到这里' : '步行路线' }}</button>
+        <button class="info-btn" @click="selectedMarker.sharedLocation ? goNavigate(selectedMarker) : showWalkingRoute(selectedMarker)">{{ selectedMarker.sharedLocation ? '导航到这里' : '步行路线' }}</button>
         <button v-if="!selectedMarker.sharedLocation" class="info-btn" @click="openHistoryImage(selectedMarker)">查看图片</button>
       </view>
       <view v-if="!selectedMarker.sharedLocation && !walkingRoute" class="info-feedback">
@@ -1007,6 +1007,7 @@ async function initializeViewedPoint() {
     viewLocationInfo.value = result.location
     center.value = { latitude: result.location.latitude, longitude: result.location.longitude }
     onH5MarkerClicked(0, result.point)
+    if (pageOptions.walking === '1' && !result.point.sharedLocation) void showWalkingRoute(selectedMarker.value)
     if (result.reportRequested) reportErrorMarker(selectedMarker.value, result.reportReason)
   } catch (error) {
     if (mapPageDisposed || scope !== mapViewScope()) return

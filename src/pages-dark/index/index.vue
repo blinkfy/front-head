@@ -55,12 +55,12 @@
       </view>
       <form class="login-form" @submit.prevent="onLogin(false)">
         <view class="form-group">
-          <view class="form-label"><ManifestIcon id="user_profile" /> 用户名</view>
+          <view class="form-label"><ManifestIcon id="user_profile" /> 用户名 / 手机号</view>
           <view class="input-wrapper-simple">
             <input
               v-model="username"
               :disabled="Boolean(mfaState)"
-              placeholder="请输入用户名"
+              :placeholder="mfaState ? '用户名' : '请输入用户名或手机号'"
               maxlength="20"
               class="form-input-simple"
               type="text"
@@ -450,7 +450,7 @@ async function completeLogin(res, isauto, isWechat = false, isBiometric = false)
     uni.setStorageSync('autoLogin', rememberMe.value)
   } else if (rememberMe.value) {
     uni.setStorageSync('savedUser', {
-      username: username.value,
+      username: loggedInUser?.username || username.value,
       password: password.value
     })
     uni.setStorageSync('autoLogin', true)
@@ -497,7 +497,7 @@ function onLogin(isauto) {
   // #ifdef MP-WEIXIN
   if (profileCompletionVisible.value) return
   // #endif
-  if (!username.value) return uni.showToast({ title: '请输入用户名', icon: 'none' })
+  if (!username.value) return uni.showToast({ title: '请输入用户名或手机号', icon: 'none' })
   if (!password.value) return uni.showToast({ title: '请输入密码', icon: 'none' })
   
   // 如果已显示验证码，使用 CaptchaBox 组件进行验证

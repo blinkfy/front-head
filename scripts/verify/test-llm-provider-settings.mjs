@@ -66,7 +66,7 @@ state.loadSettings()
 assert.equal(state.requests.length, 1)
 assert.equal(state.requests[0].method, 'GET')
 state.requests[0].success({ data: { code: 0, data: {
-  provider: 'qwen', deepseekModel: 'deepseek-v4-pro', llmCredentials: { qwen: true, deepseek: false },
+  provider: 'qwen', deepseekModel: 'deepseek-v4-pro', arkModel: 'doubao-custom-model', llmCredentials: { qwen: true, deepseek: false, ark: true },
   allowWebRegistration: true, aiEnabled: true, communityChatEnabled: false,
   detectorMode: 'ai', model: 'qwen-custom-model', recommendAlgorithm: 'deep',
   include3d: false, enableThinking: true, qwenThinkingEffort: 'medium', deepseekThinkingEffort: 'low',
@@ -76,10 +76,15 @@ state.requests[0].complete()
 assert.equal(state.form.provider, 'qwen')
 assert.equal(state.form.model, 'qwen-custom-model')
 assert.equal(state.form.deepseekModel, 'deepseek-v4-pro')
+assert.equal(state.form.arkModel, 'doubao-custom-model')
 assert.equal(state.llmCredentials.qwen, true)
+assert.equal(state.llmCredentials.ark, true)
 assert.equal(state.form.qwenThinkingEffort, 'medium')
 assert.equal(state.form.deepseekThinkingEffort, 'low')
 assert.ok(source.includes(':disabled="!form.enableThinking"'), 'effort picker is disabled when thinking is off')
+assert.ok(source.includes('v-if="form.provider !== \'ark\'"'), 'Ark does not display a mapped thinking effort picker')
+assert.ok(source.includes('聊天与生图统一使用 DOUBao_API_KEY 和 DOUBao_BASE_URL；模型分别配置。'), 'Ark help text documents the shared existing Doubao credentials')
+assert.ok(source.includes('联网搜索通过 Responses API 调用，需在方舟控制台开通联网内容插件，搜索次数另行计费'), 'Ark help text keeps search activation and billing guidance')
 assert.equal(state.qwenThinkingEffortOptions.map(option => option.value).join(','), 'auto,low,medium,high')
 assert.equal(state.deepseekThinkingEffortOptions.map(option => option.value).join(','), 'low,high,max')
 
@@ -95,18 +100,25 @@ assert.equal(state.form.deepseekThinkingEffort, 'max', 'turning thinking off ret
 assert.equal(state.form.qwenThinkingEffort, 'medium', 'turning thinking off retains the other provider effort')
 state.form.enableThinking = true
 state.form.deepseekModel = 'deepseek-v4-pro-custom'
+state.onProviderChange({ detail: { value: '2' } })
+assert.equal(state.form.provider, 'ark')
+assert.equal(state.form.arkModel, 'doubao-custom-model')
+state.form.arkModel = 'doubao-seed-custom'
+assert.equal(state.form.enableThinking, true, 'Ark retains the shared thinking toggle')
+state.onProviderChange({ detail: { value: '1' } })
 state.saveSettings()
 assert.equal(state.requests.length, 2)
 assert.equal(state.requests[1].method, 'PUT')
 const payload = state.requests[1].data
 assert.equal(payload.provider, 'deepseek')
 assert.equal(payload.deepseekModel, 'deepseek-v4-pro-custom')
+assert.equal(payload.arkModel, 'doubao-seed-custom')
 assert.equal(payload.model, 'qwen-custom-model', 'switching provider preserves the Qwen model')
 assert.equal(payload.qwenThinkingEffort, 'medium')
 assert.equal(payload.deepseekThinkingEffort, 'max')
 assert.equal(Object.hasOwn(payload, 'thinkingBudget'), false, 'server environment controls the token budget')
 assert.deepEqual({ ...payload }, {
-  provider: 'deepseek', deepseekModel: 'deepseek-v4-pro-custom', allowWebRegistration: true,
+  provider: 'deepseek', deepseekModel: 'deepseek-v4-pro-custom', arkModel: 'doubao-seed-custom', allowWebRegistration: true,
   aiEnabled: true, communityChatEnabled: false, detectorMode: 'ai', model: 'qwen-custom-model',
   recommendAlgorithm: 'deep', include3d: false, enableThinking: true,
   qwenThinkingEffort: 'medium', deepseekThinkingEffort: 'max',
@@ -123,13 +135,16 @@ state.form.model = 'qwen-model-after-switch'
 state.onProviderChange({ detail: { value: '1' } })
 assert.equal(state.form.deepseekModel, 'deepseek-v4-pro-custom', 'switching models keeps the DeepSeek model')
 assert.equal(state.form.deepseekThinkingEffort, 'max', 'switching back preserves DeepSeek effort')
+state.onProviderChange({ detail: { value: '2' } })
+assert.equal(state.form.arkModel, 'doubao-seed-custom', 'switching providers keeps the Ark model')
 state.resetForm()
 assert.equal(state.form.provider, 'qwen')
 assert.equal(state.form.deepseekModel, 'deepseek-flash')
+assert.equal(state.form.arkModel, 'doubao-seed-2-0-mini-260428')
 assert.equal(state.form.model, 'qwen3.5-flash')
 assert.equal(state.form.enableThinking, false)
 assert.equal(state.form.qwenThinkingEffort, 'auto')
 assert.equal(state.form.deepseekThinkingEffort, 'high')
 assert.equal(state.form.communityChatEnabled, true)
 
-console.log('PASS LLM provider settings: H5/MP-WEIXIN/APP preprocessing, settings read, provider/model/effort retention, budget-free save payload and reset')
+console.log('PASS LLM provider settings: H5/MP-WEIXIN/APP preprocessing, Ark credential/model defaults and retention, provider/model/effort switching, budget-free save payload and reset')

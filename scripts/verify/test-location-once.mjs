@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
-import { wgs84ToGcj02 } from '../../src/utils/map/coordinates.mjs'
+import { gcj02ToWgs84, wgs84ToGcj02 } from '../../src/utils/map/coordinates.mjs'
 import { locationErrorMessage } from '../../src/utils/location-error.mjs'
 
 const locationSource = await readFile(new URL('../../src/utils/location.js', import.meta.url), 'utf8')
 const addressSource = await readFile(new URL('../../src/utils/location-address.js', import.meta.url), 'utf8')
 const pickerSource = await readFile(new URL('../../src/pages-nonTheme/components/shop/ShopAddressPicker.vue', import.meta.url), 'utf8')
+const profileSource = await readFile(new URL('../../src/pages-nonTheme/edit-profile.vue', import.meta.url), 'utf8')
 const mapCacheSource = await readFile(new URL('../../src/utils/map/map-last-location.mjs', import.meta.url), 'utf8')
 const mapPageSources = await Promise.all([
   readFile(new URL('../../src/pages/map/map.vue', import.meta.url), 'utf8'),
@@ -296,21 +297,57 @@ await test('permission, timeout, SDK and places errors have distinct messages', 
   assert.notEqual(places, permission)
 })
 
-await test('ShopAddressPicker H5 and App conditional script/template compile', async () => {
+await test('address pickers request nearby POIs once and normalize them for their map', async () => {
+  const gps = { latitude: 35.944348, longitude: 120.169734 }
+  const tencent = wgs84ToGcj02(gps.latitude, gps.longitude)
+  const place = { title: '体育馆', address: '长江西路', location: { lat: tencent.latitude, lng: tencent.longitude } }
   for (const platform of ['H5', 'APP-PLUS']) {
-    const normalizedPlatform = platform === 'APP-PLUS' ? 'APP-PLUS' : 'H5'
-    const source = pickerSource.replace(/<template>([\s\S]*?)<\/template>/, (_, body) => `<template>${preprocessPlatform(body, normalizedPlatform)}</template>`)
-      .replace(/<script setup>([\s\S]*?)<\/script>/, (_, body) => `<script setup>${preprocessPlatform(body, normalizedPlatform)}</script>`)
-    const { descriptor, errors } = parse(source, { filename: 'ShopAddressPicker.vue' })
-    assert.deepEqual(errors, [])
-    const script = compileScript(descriptor, { id: `location-${platform.toLowerCase()}` })
-    const template = compileTemplate({
-      source: descriptor.template.content,
-      filename: 'ShopAddressPicker.vue',
-      id: `location-${platform.toLowerCase()}`,
-      compilerOptions: { bindingMetadata: script.bindings }
-    })
-    assert.deepEqual(template.errors, [])
+    const code = preprocessPlatform(addressSource, platform)
+      .replace(/^import.*$/gm, '')
+      .replace(/^export async function/gm, 'async function')
+    const calls = []
+    const result = { address: '长江西路', pois: [place, { title: '无坐标' }, { title: '无效坐标', location: { lat: 91, lng: 120 } }] }
+    const context = {
+      gcj02ToWgs84,
+      wgs84ToGcj02,
+      reverseGeocoder: async (latitude, longitude, options) => {
+        calls.push({ latitude, longitude, includePois: options?.includePois })
+        return { code: 0, data: { result } }
+      }
+    }
+    vm.runInNewContext(code, context)
+    const input = platform === 'H5' ? gps : tencent
+    const selection = await context.resolveLocationAddress(input.latitude, input.longitude, 18, { includePois: true })
+    assert.deepEqual(calls, [{ ...tencent, includePois: true }])
+    assert.equal(selection.address, result.address)
+    assert.equal(selection.accuracy, 18)
+    assert.equal(selection.places.length, 1)
+    assert.equal(selection.places[0].title, place.title)
+    assert.ok(Math.abs(selection.places[0].mapLatitude - input.latitude) < 1e-7)
+    assert.ok(Math.abs(selection.places[0].mapLongitude - input.longitude) < 1e-7)
+    delete result.pois
+    const legacy = await context.resolveLocationAddress(input.latitude, input.longitude, undefined, { includePois: true })
+    assert.equal(legacy.address, result.address)
+    assert.equal(legacy.places.length, 0)
+  }
+})
+
+await test('address picker scripts and templates compile on H5, App and WeChat', async () => {
+  for (const [filename, component] of [['ShopAddressPicker.vue', pickerSource], ['edit-profile.vue', profileSource]]) {
+    for (const platform of ['H5', 'APP-PLUS', 'MP-WEIXIN']) {
+      const source = preprocessPlatform(component, platform)
+      const { descriptor, errors } = parse(source, { filename })
+      assert.deepEqual(errors, [])
+      const id = `location-${platform.toLowerCase()}`
+      const script = compileScript(descriptor, { id })
+      const template = compileTemplate({
+        source: descriptor.template.content,
+        filename,
+        id,
+        compilerOptions: { bindingMetadata: script.bindings }
+      })
+      assert.deepEqual(template.errors, [])
+    }
   }
 })
 
